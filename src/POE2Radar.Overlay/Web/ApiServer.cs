@@ -160,14 +160,14 @@ public sealed class ApiServer : IDisposable
                     s.InGame, areaCode = s.AreaCode, areaHash = s.AreaHash, areaLevel = s.AreaLevel,
                     areaName = ZoneGuide.Shared.FriendlyName(s.AreaCode),
                     areaAct = ZoneGuide.Shared.Area(s.AreaCode)?.Act ?? 0,
-                    mapVisible = s.MapVisible, zoom = s.Zoom,
+                    mapVisible = s.MapVisible, zoom = s.Zoom, hideMapForPanel = s.HideMapForPanel,
                     hpPct = s.HpPct, manaPct = s.ManaPct, esPct = s.EsPct, autoFlask = s.AutoFlask, flask = s.FlaskNote,
                     player = new { x = s.Player.X, y = s.Player.Y },
                     entityCount = s.Entities.Count,
                     poiCount = s.Entities.Count(e => e.Poi),
                     landmarkCount = s.Landmarks.Count,
                     counts,
-                    worldMs = s.WorldMs, renderMs = s.RenderMs, fps = s.Fps,
+                    worldMs = s.WorldMs, renderMs = s.RenderMs, drawMs = s.DrawMs, presentMs = s.PresentMs, fps = s.Fps,
                     sekhemas = new
                     {
                         open = s.SekhemasPlan != null,
@@ -542,6 +542,10 @@ public sealed class ApiServer : IDisposable
         hideJunk = _settings.HideJunk,
         showPath = _settings.ShowPath,
         alwaysShowOverlay = _settings.AlwaysShowOverlay,
+        hideMapOnInventory = _settings.HideMapOnInventory,
+        hideMapOnRitual = _settings.HideMapOnRitual,
+        hideMapOnStash = _settings.HideMapOnStash,
+        hideMapOnOtherPanels = _settings.HideMapOnOtherPanels,
         useCuratedLandmarks = _settings.UseCuratedLandmarks,
         landmarkClusterGap = _settings.LandmarkClusterGap,
         showMonsters = _settings.ShowMonsters,
@@ -578,6 +582,7 @@ public sealed class ApiServer : IDisposable
         apiPort = _settings.ApiPort, // display only — changing it needs a restart
         styles = _settings.Styles,   // per-item icon shapes/colors/sizes + mechanic overrides
         hpBars = _settings.HpBars,   // monster HP-bar geometry (width/height/offset)
+        minions = _settings.Minions, // player minion HUD (count + lowest HP)
         terrain = _settings.Terrain, // walkable-terrain bitmap colors/transparency
         groundItems = _settings.GroundItems, // ground-item value overlay (enabled / highlight threshold / league)
         hoverPrice = _settings.HoverPrice, // hover-tooltip price chip (enabled / highlight threshold)
@@ -612,6 +617,13 @@ public sealed class ApiServer : IDisposable
                 case "hideJunk" when TryBool(p.Value, out var b): _settings.HideJunk = b; applied.Add(p.Name); break;
                 case "showPath" when TryBool(p.Value, out var b): _settings.ShowPath = b; applied.Add(p.Name); break;
                 case "alwaysShowOverlay" when TryBool(p.Value, out var b): _settings.AlwaysShowOverlay = b; applied.Add(p.Name); break;
+                case "hideMapOnInventory" when TryBool(p.Value, out var b): _settings.HideMapOnInventory = b; applied.Add(p.Name); break;
+                case "hideMapOnRitual" when TryBool(p.Value, out var b): _settings.HideMapOnRitual = b; applied.Add(p.Name); break;
+                case "hideMapOnStash" when TryBool(p.Value, out var b): _settings.HideMapOnStash = b; applied.Add(p.Name); break;
+                case "hideMapOnOtherPanels" when TryBool(p.Value, out var b): _settings.HideMapOnOtherPanels = b; applied.Add(p.Name); break;
+                case "hideMapOnPanels" when TryBool(p.Value, out var b):
+                    _settings.HideMapOnInventory = _settings.HideMapOnRitual = _settings.HideMapOnStash = _settings.HideMapOnOtherPanels = b;
+                    applied.Add(p.Name); break;
                 case "useCuratedLandmarks" when TryBool(p.Value, out var b): _settings.UseCuratedLandmarks = b; applied.Add(p.Name); break;
                 case "landmarkClusterGap" when TryInt(p.Value, out var n): _settings.LandmarkClusterGap = Math.Clamp(n, 0, 64); applied.Add(p.Name); break;
                 case "scaleMul" when TryFloat(p.Value, out var f): _settings.ScaleMul = f; applied.Add(p.Name); break;
@@ -674,6 +686,9 @@ public sealed class ApiServer : IDisposable
                     break;
                 case "hpBars" when p.Value.ValueKind == JsonValueKind.Object:
                     if (TryParseHpBars(p.Value, out var hpBars)) { _settings.HpBars = hpBars; applied.Add(p.Name); }
+                    break;
+                case "minions" when p.Value.ValueKind == JsonValueKind.Object:
+                    if (TryParseMinions(p.Value, out var minions)) { _settings.Minions = minions; applied.Add(p.Name); }
                     break;
                 case "terrain" when p.Value.ValueKind == JsonValueKind.Object:
                     if (TryParseTerrain(p.Value, out var terrain)) { _settings.Terrain = terrain; applied.Add(p.Name); }
@@ -816,6 +831,20 @@ public sealed class ApiServer : IDisposable
     /// <summary>Return <paramref name="c"/> upper-cased if it's a valid #RRGGBB, else <paramref name="fallback"/>.</summary>
     private static string ValidHexOr(string? c, string fallback)
         => c != null && HexColor.IsMatch(c) ? c.ToUpperInvariant() : fallback;
+
+    /// <summary>Deserialize + clamp the minion HUD settings from posted JSON.</summary>
+    private static bool TryParseMinions(JsonElement el, out MinionHudSettings settings)
+    {
+        settings = new MinionHudSettings();
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<MinionHudSettings>(el.GetRawText(), Json);
+            if (parsed == null) return false;
+            settings = parsed.Sanitized();
+            return true;
+        }
+        catch (JsonException) { return false; }
+    }
 
     /// <summary>Deserialize + clamp a full <see cref="HpBarSettings"/> from posted JSON.</summary>
     private static bool TryParseHpBars(JsonElement el, out HpBarSettings hp)
@@ -1299,6 +1328,8 @@ public sealed record RadarState(
     IReadOnlyList<MonolithMarker>? Monoliths = null,
     // Measured effective render FPS (rolling window) — for verifying the overlay actually hits FpsCap.
     float Fps = 0,
+    float DrawMs = 0,
+    float PresentMs = 0,
     // Currency-exchange live order book (when the exchange panel is open): per-side ladder rows + summary.
     bool ExchangeOpen = false,
     string ExchangeSummary = "",
@@ -1307,7 +1338,8 @@ public sealed record RadarState(
     int ExchangeHaveQty = 0,
     string ExchangeFillNote = "",
     SekhemasAdvisor.Plan? SekhemasPlan = null,
-    int SekhemasMarkers = 0)
+    int SekhemasMarkers = 0,
+    bool HideMapForPanel = false)
 {
     public static readonly RadarState Empty =
         new(false, 0, 0, false, 0, System.Numerics.Vector2.Zero,

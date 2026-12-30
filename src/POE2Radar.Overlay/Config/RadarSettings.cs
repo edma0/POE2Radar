@@ -91,6 +91,12 @@ public sealed class RadarSettings
     // Auto-flask stays foreground-gated regardless (safety). Default off (overlay hides when unfocused).
     public bool AlwaysShowOverlay { get; set; } = false;
 
+    // Hide the map radar while the matching game panel is open. Each flag is independent.
+    public bool HideMapOnInventory { get; set; } = true;
+    public bool HideMapOnRitual { get; set; } = true;
+    public bool HideMapOnStash { get; set; } = true;
+    public bool HideMapOnOtherPanels { get; set; } = true;
+
     // NOTE: the atlas canvas→screen projection has NO stored settings — it's derived live from the game
     // window height (UIscale = winH/1600 × live zoom) in RadarApp.AtlasProjection, so it's resolution-
     // correct everywhere with no calibration. (The old F10/F11 homography calibration + its AtlasScale/
@@ -216,6 +222,9 @@ public sealed class RadarSettings
     //    this adds per-rarity sizing, border thickness, and border color). ──
     public HpBarSettings HpBars { get; set; } = new();
 
+    // ── Player minion HUD: count of spawned minions plus the lowest-HP ones. ──
+    public MinionHudSettings Minions { get; set; } = new();
+
     // ── Walkable-terrain bitmap colors/transparency. Defaults reproduce the old hardcoded wash. ──
     public TerrainSettings Terrain { get; set; } = new();
 
@@ -269,8 +278,10 @@ public sealed class RadarSettings
 
             var json = File.ReadAllText(FilePath);
             var loaded = JsonSerializer.Deserialize<RadarSettings>(json, Json) ?? new RadarSettings();
+            var migratedHideMap = loaded.MigrateHideMapFlags(json);
             loaded.Expedition ??= new ExpeditionSettings();
             loaded.AutoRadar ??= new AutoRadarSettings();
+            loaded.Minions = (loaded.Minions ?? new MinionHudSettings()).Sanitized();
             loaded.StashValue = (loaded.StashValue ?? new StashValueSettings()).Sanitized();
             loaded.ItemHighlight ??= ItemHighlightSettings.CreateDefault();
             loaded.ItemHighlight.Sanitize();
@@ -279,10 +290,13 @@ public sealed class RadarSettings
             loaded.RareScoring.UnidMinItemLevel = Math.Clamp(loaded.RareScoring.UnidMinItemLevel, 1, 100);
             // Existing configs are loaded verbatim (never re-seeded from defaults), so repair stale
             // patterns shipped by older builds in place, then persist the upgrade.
-            if (loaded.Migrate())
+            if (migratedHideMap || loaded.Migrate())
             {
                 loaded.Save();
-                Console.WriteLine("Settings: migrated stale mechanic rules (Expedition/Strongbox category gating).");
+                if (migratedHideMap)
+                    Console.WriteLine("Settings: split hide-map-on-panels into inventory/ritual/stash/other.");
+                else
+                    Console.WriteLine("Settings: migrated stale mechanic rules (Expedition/Strongbox category gating).");
             }
             return loaded;
         }
@@ -350,6 +364,33 @@ public sealed class RadarSettings
                 if (IsStaleExp(AutoNavPatterns[i])) { AutoNavPatterns[i] = precise; changed = true; }
 
         return changed;
+    }
+
+    /// <summary>Old configs stored a single hide-on-panels flag. Copy it onto the four split options
+    /// the first time those keys are missing, then persist the split keys on the next save.</summary>
+    private bool MigrateHideMapFlags(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return false;
+            if (root.TryGetProperty("hideMapOnInventory", out _)
+                || root.TryGetProperty("hideMapOnRitual", out _)
+                || root.TryGetProperty("hideMapOnStash", out _)
+                || root.TryGetProperty("hideMapOnOtherPanels", out _))
+                return false;
+            if (!root.TryGetProperty("hideMapOnPanels", out var old)
+                || old.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                return false;
+            var enabled = old.GetBoolean();
+            HideMapOnInventory = enabled;
+            HideMapOnRitual = enabled;
+            HideMapOnStash = enabled;
+            HideMapOnOtherPanels = enabled;
+            return true;
+        }
+        catch (JsonException) { return false; }
     }
 
     /// <summary>Persist current settings to disk. Never throws on IO error — logs and continues.</summary>
@@ -432,6 +473,60 @@ public sealed class MechanicStyle
 /// defaults reproduce the old weight-by-rarity cue (Normal undecorated, Magic 1px, Rare/Unique 2px)
 /// with borders tinted to match each rarity's icon color.
 /// </summary>
+/// <summary>Screen HUD for the player's spawned minions: a count per type, with that type's lowest HP.</summary>
+public sealed class MinionHudSettings
+{
+    public bool Enabled { get; set; } = true;
+    public string Corner { get; set; } = "BottomLeft";
+    public float OffsetX { get; set; } = 16f;
+    public float OffsetY { get; set; } = 140f;
+    public float Size { get; set; } = 1f;
+    public int LowestCount { get; set; } = 0; // 0 = show every minion type
+    public float LowHpPct { get; set; } = 40f;
+    public bool ShowPercent { get; set; } = true;
+    public bool ShowValues { get; set; } = true;
+    public bool KeepDead { get; set; } = true; // keep a type on the list at 0 after the last one dies
+    public float BarWidth { get; set; } = 140f;
+    public float BarHeight { get; set; } = 8f;
+    public float RowSpacing { get; set; } = 6f;
+    public float CountSize { get; set; } = 44f;
+    public string Layout { get; set; } = "CountName"; // CountName = large count left, bar+name right; NameCount = name left, count right
+    public string TextColor { get; set; } = "#FFFFFF";
+    public string CountColor { get; set; } = "#FFFFFF";
+    public string BackgroundColor { get; set; } = "#0D0D0D";
+    public float BackgroundOpacity { get; set; } = 0.78f;
+    public bool RowCards { get; set; } = true;     // separate background box per minion row
+    public bool TextShadow { get; set; } = true;   // 1px dark drop-shadow behind text + dark HP bar border
+    public bool RowDividers { get; set; } = true;  // faint horizontal divider line between rows
+
+    public MinionHudSettings Sanitized()
+    {
+        Corner = Corner is "TopLeft" or "TopRight" or "BottomLeft" or "BottomRight" ? Corner : "BottomLeft";
+        OffsetX = Math.Clamp(OffsetX, -400f, 400f);
+        OffsetY = Math.Clamp(OffsetY, -400f, 400f);
+        Size = Math.Clamp(Size, 0.6f, 2.5f);
+        LowestCount = Math.Clamp(LowestCount, 0, 20);
+        LowHpPct = Math.Clamp(LowHpPct, 1f, 100f);
+        BarWidth = Math.Clamp(BarWidth, 40f, 400f);
+        BarHeight = Math.Clamp(BarHeight, 2f, 32f);
+        RowSpacing = Math.Clamp(RowSpacing, 0f, 40f);
+        CountSize = Math.Clamp(CountSize, 12f, 64f);
+        Layout = Layout is "NameCount" or "CountName" ? Layout : "CountName";
+        TextColor = HexOr(TextColor, "#FFFFFF");
+        CountColor = HexOr(CountColor, "#FFFFFF");
+        BackgroundColor = HexOr(BackgroundColor, "#0D0D0D");
+        BackgroundOpacity = Math.Clamp(BackgroundOpacity, 0f, 1f);
+        return this;
+    }
+
+    private static string HexOr(string? color, string fallback) =>
+        color is { Length: 7 } && color[0] == '#'
+        && Uri.IsHexDigit(color[1]) && Uri.IsHexDigit(color[2]) && Uri.IsHexDigit(color[3])
+        && Uri.IsHexDigit(color[4]) && Uri.IsHexDigit(color[5]) && Uri.IsHexDigit(color[6])
+            ? color.ToUpperInvariant()
+            : fallback;
+}
+
 public sealed class HpBarSettings
 {
     public float Height { get; set; } = 5f;

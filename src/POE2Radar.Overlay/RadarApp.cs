@@ -199,6 +199,12 @@ public sealed class RadarApp : IDisposable
     // reads (via the spec's captured addresses) so bars track moving monsters smoothly without re-walking.
     private readonly record struct HpBarSpec(nint Entity, nint Render, nint Life, float Width, uint Fill, float BorderWidth, uint Border);
     private readonly List<HpBarTarget> _hpFrame = new();   // render-thread scratch (rebuilt per frame)
+    private readonly record struct MinionSpec(string Name, nint Life, int HpCur, int HpMax);
+    private readonly List<MinionHudRow> _minionFrame = new();
+    private readonly List<string> _minionOrder = new();
+    private readonly Dictionary<string, MinionHudRow> _minionLast = new(StringComparer.OrdinalIgnoreCase);
+    private uint _minionRosterArea;
+    private int _minionCount;
     // Ground-item label SPEC (world rate): the priced facts + the item's Render component address. Its
     // live world position is re-read every RENDER frame into _itemFrame so the label tracks smoothly
     // (dropped items bob, so a 30 Hz-sampled position aliases/jitters when projected at render rate —
@@ -223,7 +229,8 @@ public sealed class RadarApp : IDisposable
         IReadOnlyList<SelectedPath> SelectedPaths,
         IReadOnlyList<LegendEntry> Legend,
         IReadOnlyList<string> SelectedSnapshot,
-        CampaignMapMarkers? CampaignMarkers = null)
+        CampaignMapMarkers? CampaignMarkers = null,
+        IReadOnlyList<MinionSpec>? Minions = null)
     {
         public static readonly WorldSnapshot Empty = new(
             false, 0, 0, "", 0, Array.Empty<Poe2Live.EntityDot>(), Array.Empty<Poe2Live.Landmark>(), null,
@@ -233,6 +240,7 @@ public sealed class RadarApp : IDisposable
     private volatile WorldSnapshot _world = WorldSnapshot.Empty;
     private NumVec2 _worldPlayer;          // the world tick's current player grid (for off-thread replans)
     private volatile float _worldMs, _renderMs;  // last world-pass / render-frame durations (ms) — /state timers
+    private volatile float _drawMs, _presentMs;  // last D2D draw vs UpdateLayeredWindow present durations
     private volatile float _fps;                  // measured render FPS (effective, over a rolling window) — /state
     private int _autoHz = 144;                     // detected refresh of the monitor the game is on (FpsCap=0 → auto; 144 = pre-detection fallback)
     private bool _autoHzLogged;                     // log the first successful detection (proves it read the monitor, not the fallback)
@@ -1155,6 +1163,7 @@ public sealed class RadarApp : IDisposable
         var player = NumVec2.Zero;
         POE2Radar.Core.Game.Vector3? playerWorld = null;   // live player feet (incl. Z) for the world-ground route anchor
         var map = default(Poe2Live.MapUi);
+        var hideMapForPanel = false;
         // Atlas routes/markers re-read per frame (positions from node elements) so they track pan at full FPS.
         NumVec2? atlasStart = null, atlasEnd = null, atlasCurrent = null;
         List<NumVec2>? atlasRoute = null;
@@ -1178,6 +1187,15 @@ public sealed class RadarApp : IDisposable
             player = _liveRender.PlayerGrid(localPlayer) ?? NumVec2.Zero;
             playerWorld = _liveRender.PlayerWorld(localPlayer);   // same Render read PlayerGrid uses; live each frame
             map = _liveRender.ReadMap(inGameState, areaInstance);
+            if (_settings.HideMapOnInventory || _settings.HideMapOnRitual
+                || _settings.HideMapOnStash || _settings.HideMapOnOtherPanels)
+            {
+                var open = _liveRender.DetectOpenPanels(inGameState, areaInstance, _window.Width, _window.Height);
+                hideMapForPanel = (_settings.HideMapOnInventory && open.HasFlag(Poe2Live.OpenPanels.Inventory))
+                    || (_settings.HideMapOnStash && open.HasFlag(Poe2Live.OpenPanels.Stash))
+                    || (_settings.HideMapOnRitual && open.HasFlag(Poe2Live.OpenPanels.Ritual))
+                    || (_settings.HideMapOnOtherPanels && open.HasFlag(Poe2Live.OpenPanels.Other));
+            }
             // Player name reads a StdWString (allocates a string) — read it only when the local-player
             // pointer changes (i.e. once per session), not every render frame.
             if (localPlayer != _charNameFor) { _charNameFor = localPlayer; _charName = _liveRender.PlayerName(localPlayer); }
@@ -1193,6 +1211,7 @@ public sealed class RadarApp : IDisposable
                 if (!_liveRender.TryLiveBarAt(spec.Render, spec.Life, out var w, out var cur, out var max) || max <= 0 || cur <= 0) continue;
                 _hpFrame.Add(new HpBarTarget(w, Math.Clamp((float)cur / max, 0f, 1f), spec.Width, spec.Fill, spec.BorderWidth, spec.Border));
             }
+            RefreshMinions(snap);
 
             // Ground-item labels: re-read each priced item's live world position THIS frame (dropped items
             // bob), so the renderer projects a current position — the same per-frame reposition that keeps
@@ -1263,7 +1282,7 @@ public sealed class RadarApp : IDisposable
                 }
             }
         }
-        else { if (_hpFrame.Count > 0) _hpFrame.Clear(); if (_itemFrame.Count > 0) _itemFrame.Clear(); if (_lootTagFrame.Count > 0) _lootTagFrame.Clear(); if (_atlasMarkFrame.Count > 0) _atlasMarkFrame.Clear(); _hoverFrame = null; }
+        else { if (_hpFrame.Count > 0) _hpFrame.Clear(); if (_minionFrame.Count > 0) _minionFrame.Clear(); _minionCount = 0; ClearMinionRoster(); if (_itemFrame.Count > 0) _itemFrame.Clear(); if (_lootTagFrame.Count > 0) _lootTagFrame.Clear(); if (_atlasMarkFrame.Count > 0) _atlasMarkFrame.Clear(); _hoverFrame = null; }
 
         // Zone-load guard: the world snapshot lags the live chain by up to one world pass, so right after a
         // zone change its entities/terrain/route still belong to the PREVIOUS area. Only draw them once the
@@ -1290,8 +1309,9 @@ public sealed class RadarApp : IDisposable
         _state = new RadarState(inGame, snap.AreaHash, snap.AreaLevel, map.IsVisible, map.Zoom, player,
             snap.Entities, snap.Landmarks, _hpPct, _manaPct, _esPct, _autoFlask, _flaskNote,
             snap.AreaCode, _charName, snap.CharLevel, _worldMs, _renderMs, mr.Markers, _fps,
+            DrawMs: _drawMs, PresentMs: _presentMs,
             ex.Open, ex.Summary, ex.Offered, ex.Wanted, ex.HaveQty, ex.FillNote,
-            trial?.Plan, trial?.Markers.Count ?? 0);
+            trial?.Plan, trial?.Markers.Count ?? 0, hideMapForPanel);
 
         var realActive = _gameHwnd != 0 && GetForegroundWindow() == _gameHwnd;
         // "Always show" draws the overlay even when PoE2 isn't focused (for dashboard calibration).
@@ -1396,13 +1416,19 @@ public sealed class RadarApp : IDisposable
                 _window.Width, _window.Height, _settings.StashValue), StashValueConfig: _settings.StashValue,
             AutoRadar: _settings.AutoRadar,
             CampaignMarkers: worldFresh ? snap.CampaignMarkers : null,
-            SekhemasPlan: trial?.Plan, SekhemasMarkers: trial?.Markers, SekhemasRoute: trial?.Route);
+            Minions: worldFresh && _settings.Minions.Enabled ? _minionFrame : null,
+            MinionCount: worldFresh && _settings.Minions.Enabled ? _minionCount : 0,
+            MinionHud: _settings.Minions,
+            SekhemasPlan: trial?.Plan, SekhemasMarkers: trial?.Markers, SekhemasRoute: trial?.Route,
+            HideMapForPanel: hideMapForPanel);
         // The overlay is only visible while PoE2 is foreground (Render draws nothing otherwise). Skip
         // the whole draw + UpdateLayeredWindow blit when unfocused — but render once on the focus-loss
         // transition so the last visible frame is cleared rather than left frozen on screen.
         if (ctx.Active || _overlayHadContent)
         {
             _renderer.Render(ctx);
+            _drawMs = _renderer.LastDrawMs;
+            _presentMs = _renderer.LastPresentMs;
             _overlayHadContent = ctx.Active;
         }
 
@@ -1525,6 +1551,7 @@ public sealed class RadarApp : IDisposable
         // the per-render-frame path then only re-reads position/HP for this small set. Returns a fresh
         // immutable list so the render thread can read it lock-free off the published snapshot.
         var hpSpecs = BuildHpSpecs();
+        var minions = BuildMinionSpecs();
 
         // Resolve + price unique ground drops (art basename → name + ex value) for the loot overlay.
         _priceBook.RefreshIfDue();
@@ -1587,7 +1614,7 @@ public sealed class RadarApp : IDisposable
 
         // Publish the whole immutable world snapshot atomically for the render thread.
         _world = new WorldSnapshot(true, areaHash, areaLevel, areaCode, _charLevel,
-            _entities, _landmarks, _terrain, hpSpecs, itemLabels, _selectedPaths, _legend, _selectedSnapshot, campaignMarkers);
+            _entities, _landmarks, _terrain, hpSpecs, itemLabels, _selectedPaths, _legend, _selectedSnapshot, campaignMarkers, minions);
     }
 
     /// <summary>
@@ -1729,6 +1756,108 @@ public sealed class RadarApp : IDisposable
             specs.Add(new HpBarSpec(e.Address, render, life, bw, PackColor(fillHex), borderW, PackColor(borderHex)));
         }
         return specs;
+    }
+
+    /// <summary>Alive player minions, with Life addresses so the render thread can refresh HP live.</summary>
+    private List<MinionSpec> BuildMinionSpecs()
+    {
+        if (!_settings.Minions.Enabled) return [];
+        var specs = new List<MinionSpec>();
+        foreach (var e in _entities)
+        {
+            if (!e.IsAlive || e.HpMax <= 0 || !Poe2Live.IsPlayerMinion(e.Metadata, e.Reaction)) continue;
+            _live.TryBarComponents(e.Address, out _, out var life);
+            specs.Add(new MinionSpec(MinionHudName(e.Metadata), life, e.HpCur, e.HpMax));
+        }
+        return specs;
+    }
+
+    /// <summary>Friendly HUD label: curated name when known, otherwise a spaced last-path segment.</summary>
+    private static string MinionHudName(string metadata)
+    {
+        if (EntityNameResolver.Shared.Resolve(metadata) is { Length: > 0 } resolved)
+        {
+            const string dnt = "[DNT-UNUSED] ";
+            return resolved.StartsWith(dnt, StringComparison.Ordinal) ? resolved[dnt.Length..] : resolved;
+        }
+        var raw = EntityNameResolver.Shared.ResolveOrShorten(metadata);
+        raw = raw.Replace("PlayerSummoned", "", StringComparison.OrdinalIgnoreCase).Trim('_', ' ');
+        if (raw.Length == 0) return "Minion";
+        var sb = new System.Text.StringBuilder(raw.Length + 4);
+        for (var i = 0; i < raw.Length; i++)
+        {
+            var c = raw[i];
+            if (c == '_') { sb.Append(' '); continue; }
+            if (i > 0 && char.IsUpper(c) && !char.IsUpper(raw[i - 1]) && sb.Length > 0 && sb[^1] != ' ')
+                sb.Append(' ');
+            sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
+    private void ClearMinionRoster()
+    {
+        _minionOrder.Clear();
+        _minionLast.Clear();
+        _minionRosterArea = 0;
+    }
+
+    /// <summary>Re-read minion life, group by type, keep first-seen order, and optionally keep dead types at 0.</summary>
+    private void RefreshMinions(WorldSnapshot snap)
+    {
+        _minionFrame.Clear();
+        _minionCount = 0;
+        if (!_settings.Minions.Enabled) { ClearMinionRoster(); return; }
+        if (snap.AreaHash != _minionRosterArea)
+        {
+            ClearMinionRoster();
+            _minionRosterArea = snap.AreaHash;
+        }
+
+        var groups = new Dictionary<string, MinionHudRow>(StringComparer.OrdinalIgnoreCase);
+        if (snap.Minions is { Count: > 0 } specs)
+        {
+            foreach (var spec in specs)
+            {
+                var cur = spec.HpCur;
+                var max = spec.HpMax;
+                if (spec.Life != 0 && _liveRender.TryLiveHp(spec.Life, out var liveCur, out var liveMax) && liveMax > 0)
+                {
+                    cur = liveCur;
+                    max = liveMax;
+                }
+                if (max <= 0 || cur <= 0) continue;
+                _minionCount++;
+                var frac = Math.Clamp((float)cur / max, 0f, 1f);
+                if (groups.TryGetValue(spec.Name, out var row))
+                {
+                    groups[spec.Name] = frac < row.Frac
+                        ? new MinionHudRow(spec.Name, row.Count + 1, cur, max, frac)
+                        : row with { Count = row.Count + 1 };
+                }
+                else groups[spec.Name] = new MinionHudRow(spec.Name, 1, cur, max, frac);
+            }
+        }
+
+        foreach (var (name, row) in groups)
+        {
+            if (!_minionLast.ContainsKey(name)) _minionOrder.Add(name);
+            _minionLast[name] = row;
+        }
+
+        var keepDead = _settings.Minions.KeepDead;
+        if (!keepDead)
+            _minionOrder.RemoveAll(name => !groups.ContainsKey(name));
+
+        var cap = _settings.Minions.LowestCount;
+        var take = cap <= 0 ? _minionOrder.Count : Math.Min(cap, _minionOrder.Count);
+        for (var i = 0; i < take; i++)
+        {
+            var name = _minionOrder[i];
+            if (groups.TryGetValue(name, out var live)) _minionFrame.Add(live);
+            else if (keepDead && _minionLast.TryGetValue(name, out var last))
+                _minionFrame.Add(new MinionHudRow(name, 0, 0, last.HpMax, 0f));
+        }
     }
 
     private void UpdateBattlefield(nint inGameState, uint areaHash)

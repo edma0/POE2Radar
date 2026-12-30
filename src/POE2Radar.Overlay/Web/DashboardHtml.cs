@@ -661,6 +661,14 @@ internal static class DashboardHtml
               <label class="sw"><input type="checkbox" data-set="showPlayerBlip"><span class="track"></span><span class="knob"></span></label></div>
             <div class="row"><div class="rl">Always show overlay<small>draw even when PoE2 isn&rsquo;t focused (e.g. while tweaking this dashboard); auto-flask stays focus-gated</small></div>
               <label class="sw"><input type="checkbox" data-set="alwaysShowOverlay"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Hide map on inventory<small>hide the map radar while the inventory is open</small></div>
+              <label class="sw"><input type="checkbox" data-set="hideMapOnInventory"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Hide map on ritual<small>hide the map radar while the ritual favours shop is open</small></div>
+              <label class="sw"><input type="checkbox" data-set="hideMapOnRitual"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Hide map on stash<small>hide the map radar while the stash is open</small></div>
+              <label class="sw"><input type="checkbox" data-set="hideMapOnStash"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Hide map on other panels<small>hide the map radar while character, skills, vendor, or another large panel is open</small></div>
+              <label class="sw"><input type="checkbox" data-set="hideMapOnOtherPanels"><span class="track"></span><span class="knob"></span></label></div>
             <div class="row"><div class="rl">Hide junk entities<small>suppress cosmetic / FX / daemon dots</small></div>
               <label class="sw"><input type="checkbox" data-set="hideJunk"><span class="track"></span><span class="knob"></span></label></div>
             <div class="row"><div class="rl">Navigation paths<small>draw A&#42; routes to selected landmarks</small></div>
@@ -715,6 +723,51 @@ internal static class DashboardHtml
               <label>Offset Y<input class="numin" type="number" step="1" data-hp="offsetY"></label>
             </div>
             <div class="row"><div class="rl hint-row">Bar fill follows the monster icon color; set border color &amp; thickness per rarity (thickness 0 = no border). Offset Y negative = above the mob.</div></div>
+          </div>
+          <div class="card">
+            <h3>Minions <span class="tag">&middot; spawned</span></h3>
+            <div class="row"><div class="rl">Show minion HUD<small>count of each summon type, with the lowest HP bar above the name</small></div>
+              <label class="sw"><input type="checkbox" data-minionb="enabled"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Corner</div><select class="numin selin" data-minions="corner">
+              <option value="TopLeft">Top left</option><option value="TopRight">Top right</option>
+              <option value="BottomLeft">Bottom left</option><option value="BottomRight">Bottom right</option>
+            </select></div>
+            <div class="row"><div class="rl">Layout</div><select class="numin selin" data-minions="layout">
+              <option value="CountName">Large count, bar above name</option>
+              <option value="NameCount">Name, count on right</option>
+            </select></div>
+            <div class="hpshared">
+              <label>Offset X<input class="numin" type="number" step="1" min="-400" max="400" data-minion="offsetX"></label>
+              <label>Offset Y<input class="numin" type="number" step="1" min="-400" max="400" data-minion="offsetY"></label>
+              <label>Size<input class="numin" type="number" step="0.1" min="0.6" max="2.5" data-minion="size"></label>
+            </div>
+            <div class="hpshared">
+              <label>Max types<input class="numin" type="number" step="1" min="0" max="20" data-minion="lowestCount"></label>
+              <label>Low HP %<input class="numin" type="number" step="1" min="1" max="100" data-minion="lowHpPct"></label>
+              <label>Bar width<input class="numin" type="number" step="1" min="40" max="400" data-minion="barWidth"></label>
+              <label>Bar thickness<input class="numin" type="number" step="1" min="2" max="32" data-minion="barHeight"></label>
+              <label>Row spacing<input class="numin" type="number" step="1" min="0" max="40" data-minion="rowSpacing"></label>
+            </div>
+            <div class="hpshared">
+              <label>Count size<input class="numin" type="number" step="1" min="12" max="64" data-minion="countSize"></label>
+              <label>Count color<input type="color" class="i-color" data-minionc="countColor"></label>
+              <label>Text color<input type="color" class="i-color" data-minionc="textColor"></label>
+              <label>Background<input type="color" class="i-color" data-minionc="backgroundColor"></label>
+              <label>BG opacity<input class="numin" type="number" step="0.05" min="0" max="1" data-minion="backgroundOpacity"></label>
+            </div>
+            <div class="row"><div class="rl">Show percent</div>
+              <label class="sw"><input type="checkbox" data-minionb="showPercent"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Show current / max</div>
+              <label class="sw"><input type="checkbox" data-minionb="showValues"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Keep dead types<small>leave a type on the list at 0, in red, after the last one dies</small></div>
+              <label class="sw"><input type="checkbox" data-minionb="keepDead"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Per-row background cards<small>draw a separate background box behind each minion row instead of one panel</small></div>
+              <label class="sw"><input type="checkbox" data-minionb="rowCards"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Text shadow &amp; bar border<small>1px dark drop-shadow behind counts/names and thin dark border around HP bars</small></div>
+              <label class="sw"><input type="checkbox" data-minionb="textShadow"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Row divider lines<small>faint horizontal separator line between minion rows</small></div>
+              <label class="sw"><input type="checkbox" data-minionb="rowDividers"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl hint-row">Each row is one minion type, including spectres. Skill effects such as curse zones are left out. The list keeps first-seen order. The default layout puts a large count on the left, with the HP bar above the name on the right. The bar is the lowest HP of that type. Max types 0 shows every type. Bars turn red at or below Low HP %.</div></div>
           </div>
           <div class="card">
             <h3>Terrain <span class="tag">&middot; walkable overlay</span></h3>
@@ -948,7 +1001,8 @@ async function loadSettings(){
     ih = s.itemHighlight || null;
     rare = s.rareScoring || null;
     renderAutoRadar(s.autoRadar);
-    renderHpBars(); renderTerrain(); renderGround(); renderHover(); renderStashValue(); renderMono(); renderExchange(); renderItemHighlights(); renderRareScoring();
+    minions = s.minions || null;
+    renderHpBars(); renderMinions(); renderTerrain(); renderGround(); renderHover(); renderStashValue(); renderMono(); renderExchange(); renderItemHighlights(); renderRareScoring();
   }catch(e){}
 }
 
@@ -1206,6 +1260,21 @@ function openIconPicker(anchor,current,cb){
 }
 const saveStyles=()=>{ if(styles) saveSetting('styles',styles); };
 const saveHpBars=()=>{ if(hpBars) saveSetting('hpBars',hpBars); };
+let minions=null;
+const saveMinions=()=>{ if(minions) saveSetting('minions',minions); };
+function renderMinions(){
+  if(!minions) return;
+  $$('[data-minionb]').forEach(el=>{ el.checked=!!minions[el.dataset.minionb]; });
+  $$('[data-minions]').forEach(el=>{ if(minions[el.dataset.minions]!==undefined) el.value=minions[el.dataset.minions]; });
+  $$('[data-minion]').forEach(el=>{ if(minions[el.dataset.minion]!==undefined) el.value=minions[el.dataset.minion]; });
+  $$('[data-minionc]').forEach(el=>{ el.value=minions[el.dataset.minionc]||'#ffffff'; });
+}
+function wireMinions(){
+  $$('[data-minionb]').forEach(el=>{ el.onchange=()=>{ if(minions){ minions[el.dataset.minionb]=el.checked; saveMinions(); } }; });
+  $$('[data-minions]').forEach(el=>{ el.onchange=()=>{ if(minions){ minions[el.dataset.minions]=el.value; saveMinions(); } }; });
+  $$('[data-minion]').forEach(el=>{ el.onchange=()=>{ const v=parseFloat(el.value); if(!isNaN(v)&&minions){ minions[el.dataset.minion]=v; saveMinions(); } }; });
+  $$('[data-minionc]').forEach(el=>{ el.onchange=()=>{ if(minions){ minions[el.dataset.minionc]=el.value; saveMinions(); } }; });
+}
 
 function renderHpBars(){
   if(!hpBars) return;
@@ -2064,7 +2133,7 @@ function wireExpedition(){
   $$('[data-exps]').forEach(el=>el.addEventListener('change',()=>{ if(!expSettings)return; expSettings[el.dataset.exps]=el.value; saveExpedition(); }));
 }
 
-wireSettings(); wireHpBars(); wireTerrain(); wireGround(); wireHover(); wireStashValue(); wireMono(); wireExchange(); wireExpedition();
+wireSettings(); wireHpBars(); wireMinions(); wireTerrain(); wireGround(); wireHover(); wireStashValue(); wireMono(); wireExchange(); wireExpedition();
 loadIcons().then(()=>{ loadSettings(); loadFilters(); }); // Rules is the default tab
 tick(); setInterval(tick, 1000);
 checkVersion();

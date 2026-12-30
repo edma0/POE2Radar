@@ -68,6 +68,12 @@ public sealed partial class OverlayRenderer : IDisposable
     private ID2D1SolidColorBrush? _bPath;  // recolored per route via SetColor
     private ID2D1SolidColorBrush? _bStyle; // scratch brush for config-driven icons / HP bars (recolored per draw)
     private IDWriteTextFormat? _tf;
+    private IDWriteTextFormat? _tfMinion;
+    private IDWriteTextFormat? _tfMinionCount;
+    private float _minionFontSize = -1f;
+    private float _minionCountFontSize = -1f;
+    private float _minionNameCharW, _minionNameInkTop, _minionNameInkBottom, _minionNameCapH, _minionNameDescent, _minionNameLineH;
+    private float _minionCountCharW, _minionCountInkTop, _minionCountInkBottom, _minionCountCapH;
     private bool _ready;
 
     public OverlayRenderer(OverlayWindow window) { _window = window; }
@@ -88,10 +94,14 @@ public sealed partial class OverlayRenderer : IDisposable
         _ready = true;
     }
 
+    public float LastDrawMs { get; private set; }
+    public float LastPresentMs { get; private set; }
+
     public void Render(RenderContext ctx)
     {
         if (!_window.IsValid) return;
         EnsureResources();
+        var drawT0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var rt = _window.RenderTarget;
         rt.BeginDraw();
         rt.Clear(new Color4(0f, 0f, 0f, 0f));
@@ -119,10 +129,12 @@ public sealed partial class OverlayRenderer : IDisposable
                 DrawNameplates(rt, ctx);                   // world-space HP bars over hostile mobs
                 DrawItemLabels(rt, ctx);                   // priced unique drops over their loot icons
                 DrawExpeditionWorld(rt, ctx);              // Expedition explosive circles, path, #1..#N, red X warnings
-                if (ctx.Map.IsVisible)
+                if (ctx.Map.IsVisible && !ctx.HideMapForPanel)
                     DrawMap(rt, ctx);                      // terrain + dots + on-map path polylines
-                else
+                else if (!ctx.Map.IsVisible && !ctx.HideMapForPanel)
                     DrawPathsWorld(rt, ctx);               // ground waypoints + lines when the map is closed
+
+                DrawMinions(rt, ctx);
 
                 // The navigation-menu widget is ALWAYS interactive in-game (map open or not). It
                 // (re)builds _legendRowRects, so it must run last; nothing else touches those rects now.
@@ -149,7 +161,10 @@ public sealed partial class OverlayRenderer : IDisposable
             }
         }
         finally { rt.EndDraw(); }
+        LastDrawMs = (float)System.Diagnostics.Stopwatch.GetElapsedTime(drawT0).TotalMilliseconds;
+        var presentT0 = System.Diagnostics.Stopwatch.GetTimestamp();
         _window.Present();
+        LastPresentMs = (float)System.Diagnostics.Stopwatch.GetElapsedTime(presentT0).TotalMilliseconds;
     }
 
     /// <summary>The F10 atlas route: the shortest path (through the node connection graph) from the player's
@@ -1497,6 +1512,228 @@ public sealed partial class OverlayRenderer : IDisposable
     /// <c>Bottom*</c> grows upward (chip pinned to the bottom edge, rows stacked above it). Every
     /// clickable rect is recorded into <see cref="LegendRowRects"/> with its Action string.</para>
     /// </summary>
+    /// <summary>Screen HUD of spawned minions: a large count per type, with that type's lowest HP bar above the name.</summary>
+    private void DrawMinions(ID2D1RenderTarget rt, RenderContext ctx)
+    {
+        var cfg = ctx.MinionHud;
+        if (cfg is not { Enabled: true }) return;
+        var rows = ctx.Minions ?? Array.Empty<MinionHudRow>();
+        if (rows.Count == 0) return;
+        var scale = Math.Clamp(cfg.Size, 0.6f, 2.5f);
+        var font = 13f * scale;
+        var countFont = Math.Clamp(cfg.CountSize, 12f, 64f) * scale;
+        if (_tfMinion is null || _tfMinionCount is null
+            || Math.Abs(_minionFontSize - font) > 0.1f
+            || Math.Abs(_minionCountFontSize - countFont) > 0.1f)
+        {
+            _tfMinion?.Dispose();
+            _tfMinionCount?.Dispose();
+            _tfMinion = _window.DWriteFactory.CreateTextFormat(
+                "Consolas", null, FontWeight.Normal, FontStyle.Normal, FontStretch.Normal, font, "en-us");
+            _tfMinionCount = _window.DWriteFactory.CreateTextFormat(
+                "Consolas", null, FontWeight.Bold, FontStyle.Normal, FontStretch.Normal, countFont, "en-us");
+            _tfMinion.WordWrapping = WordWrapping.NoWrap;
+            _tfMinionCount.WordWrapping = WordWrapping.NoWrap;
+            _tfMinion.ParagraphAlignment = ParagraphAlignment.Near;
+            _tfMinionCount.ParagraphAlignment = ParagraphAlignment.Near;
+            _tfMinion.TextAlignment = TextAlignment.Leading;
+            _tfMinionCount.TextAlignment = TextAlignment.Leading;
+
+            // Measure exact inked glyph bounds once per font size so the visible top of the large
+            // count lines up flush with the top of the HP bar and its baseline sits flush with the
+            // minion name's baseline (compensating for DirectWrite's invisible top headroom).
+            const float probeH = 200f;
+            using (var cLay = _window.DWriteFactory.CreateTextLayout("2", _tfMinionCount, 1000f, probeH))
+            {
+                var ov = cLay.OverhangMetrics;
+                _minionCountCharW = Math.Max(1f, cLay.Metrics.Width);
+                _minionCountInkTop = -ov.Top;
+                _minionCountInkBottom = probeH + ov.Bottom;
+                _minionCountCapH = Math.Max(1f, _minionCountInkBottom - _minionCountInkTop);
+            }
+            using (var nLay = _window.DWriteFactory.CreateTextLayout("S", _tfMinion, 1000f, probeH))
+            using (var gLay = _window.DWriteFactory.CreateTextLayout("g", _tfMinion, 1000f, probeH))
+            {
+                var ov = nLay.OverhangMetrics;
+                var ovG = gLay.OverhangMetrics;
+                _minionNameCharW = Math.Max(1f, nLay.Metrics.Width);
+                _minionNameInkTop = -ov.Top;
+                _minionNameInkBottom = probeH + ov.Bottom;
+                _minionNameCapH = Math.Max(1f, _minionNameInkBottom - _minionNameInkTop);
+                _minionNameDescent = Math.Max(0f, (probeH + ovG.Bottom) - _minionNameInkBottom);
+                _minionNameLineH = Math.Max(font, nLay.Metrics.Height);
+            }
+
+            _minionFontSize = font;
+            _minionCountFontSize = countFont;
+        }
+
+        var pad = 4f * scale;
+        var barH = cfg.BarHeight * scale;
+        var barW = cfg.BarWidth * scale;
+        var countGap = 8f * scale;
+        var rowGap = cfg.RowSpacing * scale;
+        var countOnRight = cfg.Layout == "NameCount";
+        _tfMinion!.TextAlignment = TextAlignment.Leading;
+        _tfMinion.ParagraphAlignment = ParagraphAlignment.Near;
+        // Hug the bar+name stack: right-align counts on the left, left-align counts on the right.
+        _tfMinionCount!.TextAlignment = countOnRight ? TextAlignment.Leading : TextAlignment.Trailing;
+        _tfMinionCount.ParagraphAlignment = ParagraphAlignment.Near;
+
+        var maxDigits = 1;
+        var maxNameChars = 1;
+        foreach (var row in rows)
+        {
+            var digits = row.Count.ToString().Length;
+            if (digits > maxDigits) maxDigits = digits;
+            if (row.Name.Length > maxNameChars) maxNameChars = row.Name.Length;
+        }
+        var countColW = maxDigits * _minionCountCharW;
+        var maxNameW = maxNameChars * _minionNameCharW;
+        var rightW = Math.Max(barW, maxNameW);
+        var contentW = countColW + countGap + rightW;
+
+        var minStackH = barH + 3f * scale + _minionNameCapH;
+        var baselineOffset = Math.Max(_minionCountCapH, minStackH);
+        var valueH = (cfg.ShowPercent || cfg.ShowValues) ? _minionNameCapH + _minionNameDescent + 3f * scale : 0f;
+        var rowContentH = baselineOffset + _minionNameDescent + valueH;
+        var cardPadY = cfg.RowCards ? 4f * scale : 0f;
+        var cardH = rowContentH + cardPadY * 2f;
+        var rowStride = cardH + rowGap;
+
+        var panelW = pad * 2 + contentW;
+        var panelH = cfg.RowCards
+            ? rows.Count * rowStride - (rows.Count > 0 ? rowGap : 0f)
+            : pad * 2 + rows.Count * rowStride - (rows.Count > 0 ? rowGap : 0f);
+        var isRight = cfg.Corner is "TopRight" or "BottomRight";
+        var isBottom = cfg.Corner is "BottomLeft" or "BottomRight";
+        var left = isRight ? ctx.WindowWidth - cfg.OffsetX - panelW : cfg.OffsetX;
+        var top = isBottom ? ctx.WindowHeight - cfg.OffsetY - panelH : cfg.OffsetY;
+        left = Math.Clamp(left, 4f, Math.Max(4f, ctx.WindowWidth - panelW - 4f));
+        top = Math.Clamp(top, 4f, Math.Max(4f, ctx.WindowHeight - panelH - 4f));
+
+        var bgCol = ParseColor(cfg.BackgroundColor, cfg.BackgroundOpacity);
+        if (!cfg.RowCards && cfg.BackgroundOpacity > 0.001f)
+        {
+            _bStyle!.Color = bgCol;
+            rt.FillRectangle(new Vortice.RawRectF(left, top, left + panelW, top + panelH), _bStyle);
+        }
+
+        var low = cfg.LowHpPct / 100f;
+        var textCol = ParseColor(cfg.TextColor, 1f);
+        var countCol = ParseColor(cfg.CountColor, 1f);
+        var shadowCol = new Color4(0f, 0f, 0f, 0.88f);
+        var barBorderCol = new Color4(0f, 0f, 0f, 0.85f);
+        var cardBorderCol = new Color4(1f, 1f, 1f, Math.Clamp(cfg.BackgroundOpacity * 0.45f, 0.08f, 0.18f));
+        var dividerCol = new Color4(1f, 1f, 1f, 0.22f);
+        var countShadowOff = Math.Max(1.25f, 1.75f * scale);
+        var textShadowOff = Math.Max(1f, 1.15f * scale);
+
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var cardTop = cfg.RowCards ? top + i * rowStride : top + pad + i * rowStride;
+            var y = cardTop + cardPadY;
+            if (cfg.RowCards && cfg.BackgroundOpacity > 0.001f)
+            {
+                var cardRect = new Vortice.RawRectF(left, cardTop, left + panelW, cardTop + cardH);
+                _bStyle!.Color = bgCol;
+                rt.FillRectangle(cardRect, _bStyle);
+                _bStyle.Color = cardBorderCol;
+                rt.DrawRectangle(cardRect, _bStyle, 1f);
+            }
+
+            var dead = row.Count <= 0;
+            var fill = dead || row.Frac <= low ? ColLowHp : new Color4(0.35f, 0.85f, 0.45f, 0.95f);
+            var countText = row.Count.ToString();
+            float countX, rightX, barX;
+            if (countOnRight)
+            {
+                rightX = left + pad;
+                barX = rightX;
+                countX = rightX + rightW + countGap;
+            }
+            else
+            {
+                countX = left + pad;
+                rightX = countX + countColW + countGap;
+                barX = rightX;
+            }
+
+            rt.FillRectangle(new Vortice.RawRectF(barX, y, barX + barW, y + barH), _bOther!);
+            _bStyle!.Color = fill;
+            rt.FillRectangle(new Vortice.RawRectF(barX, y, barX + barW * row.Frac, y + barH), _bStyle);
+            if (cfg.TextShadow)
+            {
+                _bStyle.Color = barBorderCol;
+                rt.DrawRectangle(new Vortice.RawRectF(barX - 0.5f, y - 0.5f, barX + barW + 0.5f, y + barH + 0.5f), _bStyle, 1f);
+            }
+
+            // When the count is at least as tall as the bar+name stack, its inked top is flush
+            // with the bar top and its baseline is flush with the name baseline. If the user sets
+            // a smaller count size, center the count vertically against the bar+name stack.
+            var countVisualTop = y + (baselineOffset - _minionCountCapH) * 0.5f;
+            var countDrawY = countVisualTop - _minionCountInkTop;
+            var countRectH = _minionCountInkBottom + 8f * scale;
+            if (cfg.TextShadow)
+            {
+                _bStyle.Color = shadowCol;
+                rt.DrawText(countText, _tfMinionCount,
+                    new Rect(countX + countShadowOff, countDrawY + countShadowOff, countColW, countRectH),
+                    _bStyle, DrawTextOptions.None);
+            }
+            _bStyle.Color = dead ? ColLowHp : countCol;
+            rt.DrawText(countText, _tfMinionCount,
+                new Rect(countX, countDrawY, countColW, countRectH),
+                _bStyle, DrawTextOptions.None);
+
+            var nameDrawY = y + baselineOffset - _minionNameInkBottom;
+            var nameRectW = rightW + 2f * scale;
+            var nameRectH = _minionNameLineH + 4f * scale;
+            if (cfg.TextShadow)
+            {
+                _bStyle.Color = shadowCol;
+                rt.DrawText(row.Name, _tfMinion,
+                    new Rect(rightX + textShadowOff, nameDrawY + textShadowOff, nameRectW, nameRectH),
+                    _bStyle, DrawTextOptions.None);
+            }
+            _bStyle.Color = dead ? ColLowHp : textCol;
+            rt.DrawText(row.Name, _tfMinion,
+                new Rect(rightX, nameDrawY, nameRectW, nameRectH),
+                _bStyle, DrawTextOptions.None);
+
+            if (valueH > 0f)
+            {
+                var value = (cfg.ShowPercent, cfg.ShowValues) switch
+                {
+                    (true, true) => $"{row.Frac * 100f:0}%  {row.HpCur}/{row.HpMax}",
+                    (true, false) => $"{row.Frac * 100f:0}%",
+                    (false, true) => $"{row.HpCur}/{row.HpMax}",
+                    _ => "",
+                };
+                var valueDrawY = y + baselineOffset + _minionNameDescent + 2f * scale - _minionNameInkTop;
+                if (cfg.TextShadow)
+                {
+                    _bStyle.Color = shadowCol;
+                    rt.DrawText(value, _tfMinion,
+                        new Rect(rightX + textShadowOff, valueDrawY + textShadowOff, nameRectW, nameRectH),
+                        _bStyle, DrawTextOptions.None);
+                    _bStyle.Color = dead ? ColLowHp : textCol;
+                }
+                rt.DrawText(value, _tfMinion,
+                    new Rect(rightX, valueDrawY, nameRectW, nameRectH),
+                    _bStyle, DrawTextOptions.None);
+            }
+
+            if (cfg.RowDividers && i < rows.Count - 1)
+            {
+                var divY = cardTop + cardH + rowGap * 0.5f;
+                _bStyle.Color = dividerCol;
+                rt.DrawLine(new NumVec2(left + pad, divY), new NumVec2(left + panelW - pad, divY), _bStyle, 1f);
+            }
+        }
+    }
+
     private void DrawNavMenu(ID2D1RenderTarget rt, RenderContext ctx)
     {
         _legendRowRects.Clear();
@@ -1624,6 +1861,8 @@ public sealed partial class OverlayRenderer : IDisposable
         foreach (var geo in _geoCache.Values.Where(g => g is not null).Distinct()) geo!.Dispose();
         _geoCache.Clear();
         _tf?.Dispose();
+        _tfMinion?.Dispose();
+        _tfMinionCount?.Dispose();
         DisposeTrialText();
         _terrain?.Dispose();
         _atlasIcons?.Dispose();

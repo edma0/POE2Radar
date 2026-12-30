@@ -424,10 +424,14 @@ public sealed partial class Poe2Live
             int hpCur = 0, hpMax = 0;
             var rarity = Rarity.NonMonster;
             var opened = false;
-            if (cat is EntityCategory.Monster or EntityCategory.Player) (hpCur, hpMax) = ReadHp(entity);
+            var meta = _meta.GetValueOrDefault(entity, "");
+            var reaction = ReadReaction(entity);
+            // Player summons are categorized Other (they are not fight targets) but the minion HUD
+            // still needs their life pool. Read HP for those without promoting them to Monster.
+            if (cat is EntityCategory.Monster or EntityCategory.Player || IsPlayerMinion(meta, reaction))
+                (hpCur, hpMax) = ReadHp(entity);
             if (cat is EntityCategory.Monster or EntityCategory.Chest) rarity = ReadRarity(entity);
             if (cat == EntityCategory.Chest) opened = ReadChestOpened(entity);
-            var meta = _meta.GetValueOrDefault(entity, "");
             var mods = cat == EntityCategory.Monster ? ReadMods(entity) : null;
             // Dropped items (WorldItem containers, categorized Other) carry a price-lookup identity: art
             // basename + rarity, read once off the inner item entity. Rarity then reflects the item.
@@ -443,7 +447,7 @@ public sealed partial class Poe2Live
                 iconComplete = true;
             var iconId = poi ? ReadCampaignIconId(_iconAddr.GetValueOrDefault(entity)) : null;
             dots.Add(new EntityDot(id, entity, g, wv, cat, meta, hpCur, hpMax,
-                poi, ReadReaction(entity), rarity, opened, iconComplete, mods, itemArt, itemIdentified, itemName, iconId));
+                poi, reaction, rarity, opened, iconComplete, mods, itemArt, itemIdentified, itemName, iconId));
         }
         return dots;
     }
@@ -1224,6 +1228,118 @@ public sealed partial class Poe2Live
         return projection with { IsVisible = sawToggler ? togglerVisible : visibleCount >= 2 };
     }
 
+    /// <summary>Which covering game panels are actually on screen. Closed panels can keep a
+    /// visibility bit and title (stash is the usual case) while their rect collapses to 0×0, so a
+    /// panel only counts when it has a real on-screen size.</summary>
+    [Flags]
+    public enum OpenPanels
+    {
+        None = 0,
+        Inventory = 1,
+        Stash = 2,
+        Ritual = 4,
+        Other = 8,
+    }
+
+    /// <summary>
+    /// Detect inventory, stash, ritual shop, and other titled panels covering play. The large map
+    /// and always-on HUD layers are ignored, so the radar stays up during ordinary mapping.
+    /// </summary>
+    public OpenPanels DetectOpenPanels(nint inGameState, nint areaInstance, float winW, float winH)
+    {
+        if (inGameState == 0 || winW <= 0f || winH <= 0f) return OpenPanels.None;
+        var root = Ptr(inGameState + Poe2.InGameState.UiRoot);
+        if (root == 0 || !ChildSpan(root, out var first, out var count)) return OpenPanels.None;
+        var areaName = areaInstance != 0 ? AreaName(areaInstance) : "";
+        var screen = winW * winH;
+        var open = OpenPanels.None;
+        for (long i = 0; i < count; i++)
+        {
+            var el = Ptr(first + (nint)(i * 8));
+            if (el == 0 || !IsVisible(el)) continue;
+            if (IsMapUiElement(el)) continue;
+            var title = PanelTitle(el, 4);
+            if (title.Length == 0) continue;
+            if (areaName.Length > 0 && title.Equals(areaName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (IsIgnoredPanelTitle(title)) continue;
+            if (!TryUiElementRect(el, winW, winH, out var x, out var y, out var w, out var h)) continue;
+            if (x >= winW - 8f || y >= winH - 8f || x + w <= 8f || y + h <= 8f) continue;
+            if (w < 180f || h < 180f) continue;
+
+            var kind = ClassifyPanel(title);
+            if (kind != OpenPanels.None)
+            {
+                open |= kind;
+                continue;
+            }
+            if (!IsPanelTitle(title)) continue;
+            if (w * h >= screen * 0.12f || (w >= 700f && h >= 700f))
+                open |= OpenPanels.Other;
+        }
+        return open;
+    }
+
+    private bool IsMapUiElement(nint el) =>
+        _reader.TryReadStruct<float>(el + Poe2.MapUiElement.DefaultShift, out var dsx) && dsx == 0f
+        && _reader.TryReadStruct<float>(el + Poe2.MapUiElement.DefaultShift + 4, out var dsy) && dsy == -20f;
+
+    private static bool IsIgnoredPanelTitle(string title) =>
+        title.Equals("Map Objectives", StringComparison.OrdinalIgnoreCase)
+        || title.Equals("Map Content", StringComparison.OrdinalIgnoreCase)
+        || title.StartsWith("Interact ", StringComparison.OrdinalIgnoreCase);
+
+    private static OpenPanels ClassifyPanel(string title)
+    {
+        if (title.Equals("Inventory", StringComparison.OrdinalIgnoreCase)) return OpenPanels.Inventory;
+        if (title.Equals("Stash", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Guild Stash", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Relic Locker", StringComparison.OrdinalIgnoreCase))
+            return OpenPanels.Stash;
+        if (title.Equals("Favours", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("War Spoils", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("War Provisions", StringComparison.OrdinalIgnoreCase))
+            return OpenPanels.Ritual;
+        if (title.Equals("Character", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Passive Skills", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Atlas Skills", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Currency Exchange", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Merchant", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("The Market", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Skills", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Buy or Sell", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Checkpoints", StringComparison.OrdinalIgnoreCase))
+            return OpenPanels.Other;
+        return OpenPanels.None;
+    }
+
+    private string PanelTitle(nint el, int depth)
+    {
+        var own = ReadStdWString(el + Poe2.UiElement.Text).Trim();
+        if (IsPanelTitle(own)) return own;
+        if (depth <= 0 || !ChildSpan(el, out var first, out var count)) return "";
+        var limit = Math.Min(count, 16);
+        for (long i = 0; i < limit; i++)
+        {
+            var child = Ptr(first + (nint)(i * 8));
+            if (child == 0 || !IsVisible(child)) continue;
+            var title = PanelTitle(child, depth - 1);
+            if (title.Length > 0) return title;
+        }
+        return "";
+    }
+
+    private static bool IsPanelTitle(string text)
+    {
+        if (text.Length is < 3 or > 42) return false;
+        var letters = 0;
+        foreach (var c in text)
+        {
+            if (char.IsLetter(c)) letters++;
+            else if (c is not (' ' or '\'' or '-' or '/' or '&' or '.')) return false;
+        }
+        return letters >= 3;
+    }
+
     private void EnsureMapElements(nint inGameState, nint areaInstance)
     {
         if (areaInstance != _mapCacheKey)
@@ -1752,6 +1868,16 @@ public sealed partial class Poe2Live
         return true;
     }
 
+    /// <summary>RENDER-RATE life read from a Life component address captured by the world walk.
+    /// Used by the minion HUD so the lowest-HP list tracks damage without waiting for the next world tick.</summary>
+    public bool TryLiveHp(nint life, out int hpCur, out int hpMax)
+    {
+        hpCur = 0; hpMax = 0;
+        if (life == 0 || !_reader.TryReadStruct<VitalStruct>(life + _healthOff, out var v) || v.Max <= 0) return false;
+        hpCur = v.Current; hpMax = v.Max;
+        return true;
+    }
+
     private Vector3? EntityWorld(nint entity)
     {
         if (!_renderAddr.TryGetValue(entity, out var render))
@@ -1842,12 +1968,35 @@ public sealed partial class Poe2Live
         meta.Contains("Basket", StringComparison.Ordinal) ||
         meta.Contains("Coffin", StringComparison.Ordinal);
 
+    /// <summary>True for a friendly minion the local player owns. Player summons keep
+    /// "Summoned"/"Minion" in the metadata path; raised spectres keep the original monster path
+    /// and are identified by friendly reaction. NPCs and skill effects such as curse zones stay
+    /// excluded. These are counted by the minion HUD; summons also stay out of the monster radar
+    /// (see <see cref="IsNonCombat"/>).</summary>
+    public static bool IsPlayerMinion(string metadata, byte reaction)
+    {
+        if ((reaction & 0x7F) != 1 || string.IsNullOrEmpty(metadata)) return false;
+        if (metadata.Contains("/NPC/", StringComparison.Ordinal) || IsMinionEffect(metadata)) return false;
+        return metadata.Contains("Summoned", StringComparison.OrdinalIgnoreCase)
+            || metadata.Contains("Minion", StringComparison.OrdinalIgnoreCase)
+            || metadata.Contains("/Companions/", StringComparison.OrdinalIgnoreCase)
+            || metadata.Contains("/Monsters/", StringComparison.Ordinal);
+    }
+
+    /// <summary>Skill objects that live under /Monsters/ and can be friendly, but are not minions.</summary>
+    private static bool IsMinionEffect(string meta) =>
+        meta.Contains("/CurseZones/", StringComparison.OrdinalIgnoreCase) ||
+        meta.Contains("/OfferingSpike/", StringComparison.OrdinalIgnoreCase) ||
+        meta.Contains("CurseZone", StringComparison.OrdinalIgnoreCase) ||
+        meta.Contains("OfferingSpike", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>True for "/Monsters/" entities that aren't real fight targets (effects / summons).</summary>
     private static bool IsNonCombat(string meta) =>
         meta.Contains("MonsterMods", StringComparison.Ordinal) ||
         meta.Contains("Summoned", StringComparison.Ordinal) ||
         meta.Contains("/Daemon/", StringComparison.Ordinal) ||
-        meta.Contains("Invisible", StringComparison.Ordinal);
+        meta.Contains("Invisible", StringComparison.Ordinal) ||
+        IsMinionEffect(meta);
 
     /// <summary>Resolve a component address by name via EntityDetails → ComponentLookUp (StdBucket) → ComponentList.</summary>
     private nint ResolveComponent(nint entity, string name)

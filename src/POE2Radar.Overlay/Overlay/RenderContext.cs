@@ -32,6 +32,11 @@ public readonly record struct ItemSlotHighlight(nint Element, nint Item, float X
 /// so the bar tracks the moving monster smoothly. The renderer just projects + fills.</summary>
 public readonly record struct HpBarTarget(Vector3 World, float Frac, float Width, uint Fill, float BorderWidth, uint Border);
 
+/// <summary>One spawned minion type. <see cref="Count"/> is how many of that type are alive
+/// (0 when the last one died and the HUD is keeping the row). HP is the lowest living member
+/// of the type, so the bar shows the one in the most danger.</summary>
+public readonly record struct MinionHudRow(string Name, int Count, int HpCur, int HpMax, float Frac);
+
 /// <summary>A priced ground-item label drawn over the in-world loot icon. <see cref="World"/> is the
 /// dropped item's world position (projected via the camera matrix, like HP bars). <see cref="Name"/> is
 /// the resolved unique name (from the art→price map — shown even for UNIDENTIFIED items), <see cref="Value"/>
@@ -271,8 +276,13 @@ public sealed record RenderContext(
     IReadOnlyList<ItemSlotHighlight>? ItemHighlights = null,
     AutoRadarSettings? AutoRadar = null,
     CampaignMapMarkers? CampaignMarkers = null,
+    IReadOnlyList<MinionHudRow>? Minions = null,
+    int MinionCount = 0,
+    MinionHudSettings? MinionHud = null,
     POE2Radar.Overlay.Items.StashValueSnapshot? StashValue = null,
     StashValueSettings? StashValueConfig = null,
     SekhemasAdvisor.Plan? SekhemasPlan = null,
     IReadOnlyDictionary<uint, SekhemasAdvisor.Marker>? SekhemasMarkers = null,
-    IReadOnlyList<(int x, int y)>? SekhemasRoute = null);
+    IReadOnlyList<(int x, int y)>? SekhemasRoute = null,
+    // Hide the map radar while a matching game panel (inventory, ritual, stash, other) is open.
+    bool HideMapForPanel = false);

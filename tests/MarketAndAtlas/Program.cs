@@ -58,6 +58,20 @@ Check(monolith.Offers(32, 6, 6, false, 80).Count == 0, "Anchor outside hole coun
 Check(monolith.Offers(-1, -1, 6, true, 80).Count > 0, "Actual unique monolith still predicts offers");
 Check(monolith.TryFindRuneIndex("Power", out var powerIndex) && powerIndex == 32, "Rune name lookup");
 var overCap = new VitalStruct { Max = 1952, Current = 2879, ReservedFraction = 0, ReservedFlat = 0 };
+Check(Poe2Live.IsPlayerMinion("Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonWarriorPlayerSummoned@50", 1),
+    "Friendly player summon is a minion");
+Check(!Poe2Live.IsPlayerMinion("Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonWarriorPlayerSummoned@50", 0),
+    "Hostile summon is not the player's minion");
+Check(Poe2Live.IsPlayerMinion("Metadata/Monsters/PlagueBringer/PlagueBringer@56", 1),
+    "Friendly spectre is a minion");
+Check(!Poe2Live.IsPlayerMinion("Metadata/Monsters/PlagueBringer/PlagueBringer@56", 0),
+    "Hostile monster is not a minion");
+Check(!Poe2Live.IsPlayerMinion("Metadata/Monsters/NPC/Alva", 1),
+    "Friendly NPC is not a minion");
+Check(!Poe2Live.IsPlayerMinion("Metadata/Monsters/CurseZones/CurseZoneBase", 1),
+    "Curse zone is not a minion");
+Check(!Poe2Live.IsPlayerMinion("Metadata/Monsters/OfferingSpike/PainOfferingSpikeSanguine@52", 1),
+    "Offering spike is not a minion");
 Check(overCap.LooksValidAtKnownOffset() && !overCap.LooksValid(), "Known vital offset tolerates transient over-cap life");
 overCap.ReservedFraction = 10001;
 Check(!overCap.LooksValidAtKnownOffset(), "Known vital offset rejects invalid reservation");
