@@ -86,7 +86,7 @@ public sealed class CampaignNavigationState
     public void Sync(List<string> selected, IReadOnlyList<NavTarget> targets, AutoRadarSettings settings,
         NumVec2 player, int cap, Func<NavTarget, bool> exclude)
     {
-        if (_lastSettings != null && _lastSettings != settings)
+        if (_lastSettings != null && (_lastSettings with { RoutesOnlyOnFullMap = settings.RoutesOnlyOnFullMap }) != settings)
         {
             if (!_lastSettings.Enabled && settings.Enabled) _dismissed.Clear();
             Suspended = false;

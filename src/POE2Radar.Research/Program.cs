@@ -41,6 +41,18 @@ if (HasFlag(args, "--verify-new-offsets"))
 if (HasFlag(args, "--sekhemas-probe"))
     return SekhemasProbe.Run(process, reader);
 
+if (HasFlag(args, "--charstats"))
+    return CharStatsProbe.Run(process, reader, TryGetIntArg(args, "--gold"), HasFlag(args, "--dump-all-stats"), TryGetIntArg(args, "--watch-gold") ?? 0);
+
+if (HasFlag(args, "--panels"))
+    return CharStatsProbe.RunPanels(process, reader);
+
+if (HasFlag(args, "--skills"))
+    return CharStatsProbe.RunSkills(process, reader);
+
+if (HasFlag(args, "--actor"))
+    return ActorBuffsProbe.Run(process, reader);
+
 if (HasFlag(args, "--smoke"))
     return RecoveryVerify.Smoke(process, reader, HasFlag(args, "--core-only"));
 

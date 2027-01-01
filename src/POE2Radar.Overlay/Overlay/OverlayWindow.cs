@@ -83,6 +83,9 @@ public sealed class OverlayWindow : IDisposable
 
     private void Initialize()
     {
+        // Prevent Windows DWM from ever replacing the fullscreen transparent overlay with an
+        // opaque white frosted "Not Responding" ghost window over the game during a heavy spike.
+        OverlayNative.DisableProcessWindowsGhosting();
         _hInstance = OverlayNative.GetModuleHandleW(null);
         _wndProcDelegate = WndProc;
         RegisterWindowClass();

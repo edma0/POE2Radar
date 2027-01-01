@@ -67,6 +67,9 @@ public sealed class ApiServer : IDisposable
     private readonly Func<object>? _expedition;
     private readonly Func<string, object>? _expeditionAction;
     private readonly Func<object>? _stashValue;
+    // Skill automation live telemetry + F8 kill-switch controller.
+    private readonly Func<object>? _automation;
+    private readonly Func<bool?, bool>? _toggleKillSwitch;
     private volatile bool _running;
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -90,7 +93,9 @@ public sealed class ApiServer : IDisposable
         int port = 7777,
         Func<object>? expeditionProvider = null,
         Func<string, object>? expeditionAction = null,
-        Func<object>? stashProvider = null)
+        Func<object>? stashProvider = null,
+        Func<object>? automationProvider = null,
+        Func<bool?, bool>? toggleKillSwitch = null)
     {
         _state = state;
         _atlas = atlasProvider;
@@ -100,6 +105,8 @@ public sealed class ApiServer : IDisposable
         _expedition = expeditionProvider;
         _expeditionAction = expeditionAction;
         _stashValue = stashProvider;
+        _automation = automationProvider;
+        _toggleKillSwitch = toggleKillSwitch;
         _settings = settings;
         _navGet = navGet;
         _navToggle = navToggle;
@@ -161,6 +168,7 @@ public sealed class ApiServer : IDisposable
                     areaName = ZoneGuide.Shared.FriendlyName(s.AreaCode),
                     areaAct = ZoneGuide.Shared.Area(s.AreaCode)?.Act ?? 0,
                     mapVisible = s.MapVisible, zoom = s.Zoom, hideMapForPanel = s.HideMapForPanel,
+                    characterStats = s.CharacterStats,
                     hpPct = s.HpPct, manaPct = s.ManaPct, esPct = s.EsPct, autoFlask = s.AutoFlask, flask = s.FlaskNote,
                     player = new { x = s.Player.X, y = s.Player.Y },
                     entityCount = s.Entities.Count,
@@ -475,6 +483,42 @@ public sealed class ApiServer : IDisposable
                 break;
             }
 
+            case "/api/automation":
+            {
+                if (ctx.Request.HttpMethod == "GET")
+                {
+                    var telemetry = _automation?.Invoke();
+                    Write(ctx, 200, JsonSerializer.Serialize(new { settings = _settings.Automation, telemetry }, Json));
+                    break;
+                }
+                if (ctx.Request.HttpMethod != "POST") { Write(ctx, 405, JsonSerializer.Serialize(new { error = "method not allowed" }, Json)); break; }
+                if (!IsLoopbackHost(ctx.Request)) { Write(ctx, 403, JsonSerializer.Serialize(new { error = "forbidden host" }, Json)); break; }
+                var ok = ApplyAutomationSettings(ReadBody(ctx));
+                Write(ctx, 200, JsonSerializer.Serialize(new { ok, settings = _settings.Automation, telemetry = _automation?.Invoke() }, Json));
+                break;
+            }
+
+            case "/api/automation/killswitch":
+            {
+                if (ctx.Request.HttpMethod != "POST") { Write(ctx, 405, JsonSerializer.Serialize(new { error = "method not allowed" }, Json)); break; }
+                if (!IsLoopbackHost(ctx.Request)) { Write(ctx, 403, JsonSerializer.Serialize(new { error = "forbidden host" }, Json)); break; }
+                bool? target = null;
+                try
+                {
+                    var body = ReadBody(ctx);
+                    if (!string.IsNullOrWhiteSpace(body))
+                    {
+                        using var doc = JsonDocument.Parse(body);
+                        if (doc.RootElement.TryGetProperty("tripped", out var t) && t.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                            target = t.GetBoolean();
+                    }
+                }
+                catch { }
+                var tripped = _toggleKillSwitch?.Invoke(target) ?? false;
+                Write(ctx, 200, JsonSerializer.Serialize(new { ok = true, tripped }, Json));
+                break;
+            }
+
             case "/api/landmarks":
             {
                 if (ctx.Request.HttpMethod == "GET")
@@ -544,8 +588,9 @@ public sealed class ApiServer : IDisposable
         alwaysShowOverlay = _settings.AlwaysShowOverlay,
         hideMapOnInventory = _settings.HideMapOnInventory,
         hideMapOnRitual = _settings.HideMapOnRitual,
-        hideMapOnStash = _settings.HideMapOnStash,
-        hideMapOnOtherPanels = _settings.HideMapOnOtherPanels,
+        hideMapOnLeftPanel = _settings.HideMapOnLeftPanel,
+        hideMapOnRightPanel = _settings.HideMapOnRightPanel,
+        hideMapOnFullscreenPanel = _settings.HideMapOnFullscreenPanel,
         useCuratedLandmarks = _settings.UseCuratedLandmarks,
         landmarkClusterGap = _settings.LandmarkClusterGap,
         showMonsters = _settings.ShowMonsters,
@@ -583,6 +628,7 @@ public sealed class ApiServer : IDisposable
         styles = _settings.Styles,   // per-item icon shapes/colors/sizes + mechanic overrides
         hpBars = _settings.HpBars,   // monster HP-bar geometry (width/height/offset)
         minions = _settings.Minions, // player minion HUD (count + lowest HP)
+        characterStats = _settings.CharacterStats, // character stats + gold HUD
         terrain = _settings.Terrain, // walkable-terrain bitmap colors/transparency
         groundItems = _settings.GroundItems, // ground-item value overlay (enabled / highlight threshold / league)
         hoverPrice = _settings.HoverPrice, // hover-tooltip price chip (enabled / highlight threshold)
@@ -619,10 +665,13 @@ public sealed class ApiServer : IDisposable
                 case "alwaysShowOverlay" when TryBool(p.Value, out var b): _settings.AlwaysShowOverlay = b; applied.Add(p.Name); break;
                 case "hideMapOnInventory" when TryBool(p.Value, out var b): _settings.HideMapOnInventory = b; applied.Add(p.Name); break;
                 case "hideMapOnRitual" when TryBool(p.Value, out var b): _settings.HideMapOnRitual = b; applied.Add(p.Name); break;
-                case "hideMapOnStash" when TryBool(p.Value, out var b): _settings.HideMapOnStash = b; applied.Add(p.Name); break;
-                case "hideMapOnOtherPanels" when TryBool(p.Value, out var b): _settings.HideMapOnOtherPanels = b; applied.Add(p.Name); break;
+                case "hideMapOnLeftPanel" when TryBool(p.Value, out var b): _settings.HideMapOnLeftPanel = b; applied.Add(p.Name); break;
+                case "hideMapOnRightPanel" when TryBool(p.Value, out var b): _settings.HideMapOnRightPanel = b; applied.Add(p.Name); break;
+                case "hideMapOnFullscreenPanel" when TryBool(p.Value, out var b): _settings.HideMapOnFullscreenPanel = b; applied.Add(p.Name); break;
                 case "hideMapOnPanels" when TryBool(p.Value, out var b):
-                    _settings.HideMapOnInventory = _settings.HideMapOnRitual = _settings.HideMapOnStash = _settings.HideMapOnOtherPanels = b;
+                    _settings.HideMapOnInventory = _settings.HideMapOnRitual
+                        = _settings.HideMapOnLeftPanel = _settings.HideMapOnRightPanel
+                        = _settings.HideMapOnFullscreenPanel = b;
                     applied.Add(p.Name); break;
                 case "useCuratedLandmarks" when TryBool(p.Value, out var b): _settings.UseCuratedLandmarks = b; applied.Add(p.Name); break;
                 case "landmarkClusterGap" when TryInt(p.Value, out var n): _settings.LandmarkClusterGap = Math.Clamp(n, 0, 64); applied.Add(p.Name); break;
@@ -648,6 +697,7 @@ public sealed class ApiServer : IDisposable
                         Checkpoints = ReadAutoRadarBool(filters, "checkpoints", current.Checkpoints),
                         Rewards = ReadAutoRadarBool(filters, "rewards", current.Rewards),
                         Mechanics = ReadAutoRadarBool(filters, "mechanics", current.Mechanics),
+                        RoutesOnlyOnFullMap = ReadAutoRadarBool(filters, "routesOnlyOnFullMap", current.RoutesOnlyOnFullMap),
                     });
                     applied.Add(p.Name);
                     break;
@@ -688,7 +738,18 @@ public sealed class ApiServer : IDisposable
                     if (TryParseHpBars(p.Value, out var hpBars)) { _settings.HpBars = hpBars; applied.Add(p.Name); }
                     break;
                 case "minions" when p.Value.ValueKind == JsonValueKind.Object:
-                    if (TryParseMinions(p.Value, out var minions)) { _settings.Minions = minions; applied.Add(p.Name); }
+                    if (TryParseMinions(p.Value, out var minions))
+                    {
+                        // Always keep the server-side persisted per-character Skills-panel order so
+                        // dashboard edits never clobber newly captured slot lists.
+                        minions.SavedSkillSlots = new Dictionary<string, List<string>>(
+                            _settings.Minions.SavedSkillSlots, StringComparer.OrdinalIgnoreCase);
+                        _settings.Minions = minions;
+                        applied.Add(p.Name);
+                    }
+                    break;
+                case "characterStats" when p.Value.ValueKind == JsonValueKind.Object:
+                    if (TryParseCharacterStats(p.Value, out var cs)) { _settings.CharacterStats = cs; applied.Add(p.Name); }
                     break;
                 case "terrain" when p.Value.ValueKind == JsonValueKind.Object:
                     if (TryParseTerrain(p.Value, out var terrain)) { _settings.Terrain = terrain; applied.Add(p.Name); }
@@ -839,6 +900,20 @@ public sealed class ApiServer : IDisposable
         try
         {
             var parsed = JsonSerializer.Deserialize<MinionHudSettings>(el.GetRawText(), Json);
+            if (parsed == null) return false;
+            settings = parsed.Sanitized();
+            return true;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    /// <summary>Deserialize + clamp the character stats HUD settings from posted JSON.</summary>
+    private static bool TryParseCharacterStats(JsonElement el, out CharacterStatsSettings settings)
+    {
+        settings = new CharacterStatsSettings();
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<CharacterStatsSettings>(el.GetRawText(), Json);
             if (parsed == null) return false;
             settings = parsed.Sanitized();
             return true;
@@ -1189,6 +1264,30 @@ public sealed class ApiServer : IDisposable
         ctx.Response.OutputStream.Close();
     }
 
+    private bool ApplyAutomationSettings(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body) || body.Length > 256 * 1024) return false;
+        try
+        {
+            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var parsed = JsonSerializer.Deserialize<AutomationSettings>(body, opts);
+            if (parsed is null) return false;
+            var prevChars = _settings.Automation.CharacterProfiles;
+            parsed.CharacterProfiles ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (ch, pid) in prevChars)
+                if (!parsed.CharacterProfiles.ContainsKey(ch))
+                    parsed.CharacterProfiles[ch] = pid;
+            parsed.Sanitized();
+            var charName = _state().CharName;
+            if (!string.IsNullOrWhiteSpace(charName))
+                parsed.RememberCharacterProfile(charName);
+            _settings.Automation = parsed;
+            _settings.Save();
+            return true;
+        }
+        catch { return false; }
+    }
+
     private bool ApplyExpeditionSettings(string body)
     {
         if (string.IsNullOrWhiteSpace(body)) return false;
@@ -1339,7 +1438,8 @@ public sealed record RadarState(
     string ExchangeFillNote = "",
     SekhemasAdvisor.Plan? SekhemasPlan = null,
     int SekhemasMarkers = 0,
-    bool HideMapForPanel = false)
+    bool HideMapForPanel = false,
+    CharacterStatsHudData? CharacterStats = null)
 {
     public static readonly RadarState Empty =
         new(false, 0, 0, false, 0, System.Numerics.Vector2.Zero,

@@ -26,6 +26,7 @@ public sealed partial class Poe2Live
     private readonly Dictionary<nint, nint> _ompAddr = new();      // entity → ObjectMagicProperties (0 = none)
     private readonly Dictionary<nint, nint> _chestAddr = new();    // entity → Chest component (0 = none)
     private readonly Dictionary<nint, nint> _shrineAddr = new();   // entity → Shrine component (0 = none)
+    private readonly Dictionary<nint, nint> _targetableAddr = new(); // entity → Targetable component (0 = none)
     private readonly Dictionary<nint, EntityCategory> _category = new();
     private readonly Dictionary<nint, string> _meta = new();
     private readonly Dictionary<nint, string> _campaignIconIds = new(); // validated data-row pointer -> campaign icon id
@@ -67,7 +68,8 @@ public sealed partial class Poe2Live
     public readonly record struct EntityDot(
         uint Id, nint Address, System.Numerics.Vector2 Grid, Vector3 World, EntityCategory Category, string Metadata,
         int HpCur, int HpMax, bool Poi, byte Reaction, Rarity Rarity, bool Opened, bool IconComplete = false,
-        IReadOnlyList<string>? Mods = null, string? ItemArt = null, bool ItemIdentified = true, string? ItemName = null, string? MinimapIconId = null)
+        IReadOnlyList<string>? Mods = null, string? ItemArt = null, bool ItemIdentified = true, string? ItemName = null, string? MinimapIconId = null,
+        bool IsTargetable = true)
     {
         // ItemName (positional): a dropped item's rendered BASE-TYPE display name (Base +0x10 → +0x30),
         // e.g. "Greater Orb of Augmentation". The price key for NON-uniques (currency/runes/essences),
@@ -374,7 +376,7 @@ public sealed partial class Poe2Live
     {
         if (areaInstance != _entCacheKey)
         {
-            _renderAddr.Clear(); _lifeAddr.Clear(); _lifeRetryAt.Clear(); _posAddr.Clear(); _ompAddr.Clear(); _chestAddr.Clear(); _shrineAddr.Clear();
+            _renderAddr.Clear(); _lifeAddr.Clear(); _lifeRetryAt.Clear(); _posAddr.Clear(); _ompAddr.Clear(); _chestAddr.Clear(); _shrineAddr.Clear(); _targetableAddr.Clear();
             _category.Clear(); _meta.Clear(); _iconAddr.Clear(); _campaignIconIds.Clear(); _rarity.Clear(); _mods.Clear(); _itemIdent.Clear(); _idAt.Clear();
             _entCacheKey = areaInstance;
         }
@@ -446,8 +448,9 @@ public sealed partial class Poe2Live
             if (!iconComplete && SekhemasAdvisor.IsTrial(AreaCode(areaInstance)) && TrialObjectiveUsed(entity, meta))
                 iconComplete = true;
             var iconId = poi ? ReadCampaignIconId(_iconAddr.GetValueOrDefault(entity)) : null;
+            var targetable = cat != EntityCategory.Monster || ReadIsTargetable(entity);
             dots.Add(new EntityDot(id, entity, g, wv, cat, meta, hpCur, hpMax,
-                poi, reaction, rarity, opened, iconComplete, mods, itemArt, itemIdentified, itemName, iconId));
+                poi, reaction, rarity, opened, iconComplete, mods, itemArt, itemIdentified, itemName, iconId, targetable));
         }
         return dots;
     }
@@ -457,7 +460,7 @@ public sealed partial class Poe2Live
     private void EvictEntity(nint entity)
     {
         _renderAddr.Remove(entity); _lifeAddr.Remove(entity); _lifeRetryAt.Remove(entity); _posAddr.Remove(entity);
-        _ompAddr.Remove(entity); _chestAddr.Remove(entity); _shrineAddr.Remove(entity); _category.Remove(entity);
+        _ompAddr.Remove(entity); _chestAddr.Remove(entity); _shrineAddr.Remove(entity); _targetableAddr.Remove(entity); _category.Remove(entity);
         _meta.Remove(entity); _iconAddr.Remove(entity); _rarity.Remove(entity); _mods.Remove(entity); _itemIdent.Remove(entity);
     }
 
@@ -1195,7 +1198,54 @@ public sealed partial class Poe2Live
     public MapUi ReadMap(nint inGameState, nint areaInstance)
     {
         EnsureMapElements(inGameState, areaInstance);
+        return ReadMapCore();
+    }
 
+    /// <summary>
+    /// Discover the area's map UI elements (world-thread safe) and return an immutable snapshot of their
+    /// addresses so the render thread can read live shift/zoom/visibility without ever running a UI-tree BFS.
+    /// </summary>
+    public IReadOnlyList<nint> DiscoverMapElementsSnapshot(nint inGameState, nint areaInstance)
+    {
+        if (areaInstance == _mapCacheKey && _mapEls.Count > 0)
+        {
+            var anyValid = false;
+            foreach (var el in _mapEls)
+                if (TryReadMapElement(el, out _, out _, out _, out _)) { anyValid = true; break; }
+            if (!anyValid)
+            {
+                _mapEls.Clear();
+                _everHidden.Clear();
+                _everVisible.Clear();
+            }
+        }
+        EnsureMapElements(inGameState, areaInstance);
+        return _mapEls.Count == 0 ? Array.Empty<nint>() : _mapEls.ToArray();
+    }
+
+    /// <summary>
+    /// Render-thread fast path: reads map projection/visibility from map element addresses discovered on
+    /// the world thread. Never walks <c>UiRoot</c> or blocks the Win32 message pump.
+    /// </summary>
+    public MapUi ReadMapFromElements(nint areaInstance, IReadOnlyList<nint>? elements)
+    {
+        if (areaInstance != _mapCacheKey)
+        {
+            _mapCacheKey = areaInstance;
+            _mapEls.Clear();
+            _everHidden.Clear();
+            _everVisible.Clear();
+        }
+        if (elements is { Count: > 0 } && (_mapEls.Count != elements.Count || !_mapEls.SequenceEqual(elements)))
+        {
+            _mapEls.Clear();
+            foreach (var el in elements) _mapEls.Add(el);
+        }
+        return _mapEls.Count == 0 ? default : ReadMapCore();
+    }
+
+    private MapUi ReadMapCore()
+    {
         var visibleCount = 0;
         var any = false; MapUi anyUi = default;
         var sawToggler = false; var togglerVisible = false; var haveTogglerUi = false; MapUi togglerUi = default;
@@ -1228,53 +1278,58 @@ public sealed partial class Poe2Live
         return projection with { IsVisible = sawToggler ? togglerVisible : visibleCount >= 2 };
     }
 
-    /// <summary>Which covering game panels are actually on screen. Closed panels can keep a
-    /// visibility bit and title (stash is the usual case) while their rect collapses to 0×0, so a
-    /// panel only counts when it has a real on-screen size.</summary>
+    /// <summary>Which covering game panels are actually on screen, plus their screen orientation
+    /// (left / right / fullscreen). Closed panels can keep a visibility bit and title while their rect
+    /// collapses to 0×0, so a panel only counts when it is visible AND has a real on-screen size.
+    /// Orientation flags are set only for recognized panels so always-on HUD layers (chat, quest
+    /// tracker, map header, pause layer) never false-trigger.</summary>
     [Flags]
     public enum OpenPanels
     {
-        None = 0,
-        Inventory = 1,
-        Stash = 2,
-        Ritual = 4,
-        Other = 8,
+        None            = 0,
+        Inventory       = 1 << 0,
+        Stash           = 1 << 1,
+        Ritual          = 1 << 2,
+        Market          = 1 << 3,
+        PassiveTree     = 1 << 4,
+        Character       = 1 << 5,
+        Social          = 1 << 6,
+        Other           = 1 << 7,
+
+        LeftPanel       = 1 << 8,
+        RightPanel      = 1 << 9,
+        FullscreenPanel = 1 << 10,
     }
 
     /// <summary>
-    /// Detect inventory, stash, ritual shop, and other titled panels covering play. The large map
-    /// and always-on HUD layers are ignored, so the radar stays up during ordinary mapping.
+    /// Detect recognized covering panels (inventory, stash, ritual, market, passive tree, character,
+    /// social, vendor/benches, world map, etc.) and their screen orientation (left/right/fullscreen).
+    /// Always-on HUD layers (map header, quest tracker, chat, pause overlay) are ignored.
     /// </summary>
     public OpenPanels DetectOpenPanels(nint inGameState, nint areaInstance, float winW, float winH)
     {
+        _ = areaInstance;
         if (inGameState == 0 || winW <= 0f || winH <= 0f) return OpenPanels.None;
         var root = Ptr(inGameState + Poe2.InGameState.UiRoot);
         if (root == 0 || !ChildSpan(root, out var first, out var count)) return OpenPanels.None;
-        var areaName = areaInstance != 0 ? AreaName(areaInstance) : "";
-        var screen = winW * winH;
         var open = OpenPanels.None;
-        for (long i = 0; i < count; i++)
+        var topLimit = Math.Min(count, 256);
+        var seen = new HashSet<nint>();
+        for (long i = 0; i < topLimit; i++)
         {
             var el = Ptr(first + (nint)(i * 8));
             if (el == 0 || !IsVisible(el)) continue;
             if (IsMapUiElement(el)) continue;
-            var title = PanelTitle(el, 4);
-            if (title.Length == 0) continue;
-            if (areaName.Length > 0 && title.Equals(areaName, StringComparison.OrdinalIgnoreCase)) continue;
-            if (IsIgnoredPanelTitle(title)) continue;
             if (!TryUiElementRect(el, winW, winH, out var x, out var y, out var w, out var h)) continue;
             if (x >= winW - 8f || y >= winH - 8f || x + w <= 8f || y + h <= 8f) continue;
             if (w < 180f || h < 180f) continue;
 
-            var kind = ClassifyPanel(title);
-            if (kind != OpenPanels.None)
-            {
-                open |= kind;
-                continue;
-            }
-            if (!IsPanelTitle(title)) continue;
-            if (w * h >= screen * 0.12f || (w >= 700f && h >= 700f))
-                open |= OpenPanels.Other;
+            var budget = 96;
+            seen.Clear();
+            var kind = DetectPanelKind(el, 4, ref budget, seen);
+            if (kind == OpenPanels.None) continue;
+
+            open |= kind | ClassifyOrientation(x, y, w, h, winW, winH);
         }
         return open;
     }
@@ -1283,10 +1338,18 @@ public sealed partial class Poe2Live
         _reader.TryReadStruct<float>(el + Poe2.MapUiElement.DefaultShift, out var dsx) && dsx == 0f
         && _reader.TryReadStruct<float>(el + Poe2.MapUiElement.DefaultShift + 4, out var dsy) && dsy == -20f;
 
-    private static bool IsIgnoredPanelTitle(string title) =>
-        title.Equals("Map Objectives", StringComparison.OrdinalIgnoreCase)
-        || title.Equals("Map Content", StringComparison.OrdinalIgnoreCase)
-        || title.StartsWith("Interact ", StringComparison.OrdinalIgnoreCase);
+    private static OpenPanels ClassifyOrientation(float x, float y, float w, float h, float winW, float winH)
+    {
+        _ = y;
+        if (w >= winW * 0.65f && h >= winH * 0.50f) return OpenPanels.FullscreenPanel;
+        if (x < winW * 0.25f && (x + w) <= winW * 0.65f) return OpenPanels.LeftPanel;
+        if (x >= winW * 0.35f && (x + w) >= winW * 0.75f) return OpenPanels.RightPanel;
+        if (w >= winW * 0.35f && h >= winH * 0.45f) return OpenPanels.FullscreenPanel;
+        var centerX = x + w * 0.5f;
+        if (centerX < winW * 0.45f) return OpenPanels.LeftPanel;
+        if (centerX > winW * 0.55f) return OpenPanels.RightPanel;
+        return OpenPanels.FullscreenPanel;
+    }
 
     private static OpenPanels ClassifyPanel(string title)
     {
@@ -1299,45 +1362,64 @@ public sealed partial class Poe2Live
             || title.Equals("War Spoils", StringComparison.OrdinalIgnoreCase)
             || title.Equals("War Provisions", StringComparison.OrdinalIgnoreCase))
             return OpenPanels.Ritual;
-        if (title.Equals("Character", StringComparison.OrdinalIgnoreCase)
-            || title.Equals("Passive Skills", StringComparison.OrdinalIgnoreCase)
-            || title.Equals("Atlas Skills", StringComparison.OrdinalIgnoreCase)
+        if (title.Equals("The Market", StringComparison.OrdinalIgnoreCase)
             || title.Equals("Currency Exchange", StringComparison.OrdinalIgnoreCase)
             || title.Equals("Merchant", StringComparison.OrdinalIgnoreCase)
-            || title.Equals("The Market", StringComparison.OrdinalIgnoreCase)
-            || title.Equals("Skills", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Search Results", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Searching Market...", StringComparison.OrdinalIgnoreCase))
+            return OpenPanels.Market;
+        if (title.Equals("Passive Skills", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Atlas Skills", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("The Genesis Tree", StringComparison.OrdinalIgnoreCase))
+            return OpenPanels.PassiveTree;
+        if (title.Equals("Character", StringComparison.OrdinalIgnoreCase)) return OpenPanels.Character;
+        if (title.Equals("Social", StringComparison.OrdinalIgnoreCase)) return OpenPanels.Social;
+        if (title.Equals("Skills", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("World", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Challenges", StringComparison.OrdinalIgnoreCase)
             || title.Equals("Buy or Sell", StringComparison.OrdinalIgnoreCase)
-            || title.Equals("Checkpoints", StringComparison.OrdinalIgnoreCase))
+            || title.Equals("Disenchant", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Trade", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Checkpoints", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Gemcutting", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Temple Console", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Instance Manager", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Battlefield", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Reforging Bench", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Salvage Bench", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Runeshape Combinations", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Runeforging", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Hire Units", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("The Well of Souls", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Instilling", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Recombination", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Microtransactions", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Decorations", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Options", StringComparison.OrdinalIgnoreCase))
             return OpenPanels.Other;
         return OpenPanels.None;
     }
 
-    private string PanelTitle(nint el, int depth)
+    private OpenPanels DetectPanelKind(nint el, int depth, ref int budget, HashSet<nint> seen)
     {
+        if (el == 0 || budget <= 0 || !seen.Add(el)) return OpenPanels.None;
+        budget--;
         var own = ReadStdWString(el + Poe2.UiElement.Text).Trim();
-        if (IsPanelTitle(own)) return own;
-        if (depth <= 0 || !ChildSpan(el, out var first, out var count)) return "";
-        var limit = Math.Min(count, 16);
-        for (long i = 0; i < limit; i++)
+        if (own.Length is >= 3 and <= 42)
+        {
+            var kind = ClassifyPanel(own);
+            if (kind != OpenPanels.None) return kind;
+        }
+        if (depth <= 0 || budget <= 0 || !ChildSpan(el, out var first, out var count)) return OpenPanels.None;
+        var limit = Math.Min(count, 24);
+        for (long i = 0; i < limit && budget > 0; i++)
         {
             var child = Ptr(first + (nint)(i * 8));
             if (child == 0 || !IsVisible(child)) continue;
-            var title = PanelTitle(child, depth - 1);
-            if (title.Length > 0) return title;
+            var kind = DetectPanelKind(child, depth - 1, ref budget, seen);
+            if (kind != OpenPanels.None) return kind;
         }
-        return "";
-    }
-
-    private static bool IsPanelTitle(string text)
-    {
-        if (text.Length is < 3 or > 42) return false;
-        var letters = 0;
-        foreach (var c in text)
-        {
-            if (char.IsLetter(c)) letters++;
-            else if (c is not (' ' or '\'' or '-' or '/' or '&' or '.')) return false;
-        }
-        return letters >= 3;
+        return OpenPanels.None;
     }
 
     private void EnsureMapElements(nint inGameState, nint areaInstance)
@@ -1386,20 +1468,33 @@ public sealed partial class Poe2Live
         var queue = new Queue<nint>(); queue.Enqueue(uiRoot);
         var visited = new HashSet<nint>();
         var body = new byte[Poe2.MapUiElement.Zoom + 8];
+        var childBuf = new byte[256 * 8];
         while (queue.Count > 0 && visited.Count < limit)
         {
             var el = queue.Dequeue();
             if (el == 0 || !visited.Add(el)) continue;
 
-            var first = Ptr(el + Poe2.UiElement.Children);
-            if (first != 0 && _reader.TryReadStruct<nint>(el + Poe2.UiElement.Children + 8, out var lastC))
+            if (_reader.TryReadBytes(el, body) < body.Length) continue;
+            var first = (nint)BitConverter.ToInt64(body, Poe2.UiElement.Children);
+            var lastC = (nint)BitConverter.ToInt64(body, Poe2.UiElement.Children + 8);
+            if (first != 0 && lastC > first)
             {
                 var n = ((long)lastC - (long)first) / 8;
                 if (n is > 0 and <= 8192)
-                    for (long k = 0; k < n; k++) queue.Enqueue(Ptr(first + (nint)(k * 8)));
+                {
+                    var take = (int)Math.Min(n, 256);
+                    var bytes = take * 8;
+                    if (_reader.TryReadBytes(first, childBuf.AsSpan(0, bytes)) >= bytes)
+                    {
+                        for (var k = 0; k < take; k++)
+                        {
+                            var child = (nint)BitConverter.ToInt64(childBuf, k * 8);
+                            if (child != 0) queue.Enqueue(child);
+                        }
+                    }
+                }
             }
 
-            if (_reader.TryReadBytes(el, body) < body.Length) continue;
             if (BitConverter.ToSingle(body, Poe2.MapUiElement.DefaultShift) != 0f) continue;
             if (BitConverter.ToSingle(body, Poe2.MapUiElement.DefaultShift + 4) != -20f) continue;
             var zoom = BitConverter.ToSingle(body, Poe2.MapUiElement.Zoom);
@@ -1911,6 +2006,16 @@ public sealed partial class Poe2Live
             _shrineAddr[entity] = shrine = ResolveComponent(entity, "Shrine");
         // Only a verified consumed byte suppresses an objective; ambiguous or unreadable data stays visible.
         return shrine != 0 && _reader.TryReadStruct<byte>(shrine + Poe2.ShrineComponent.IsUsed, out var used) ? used : null;
+    }
+
+    /// <summary>Live targetability flag from the entity's Targetable component (+0x69).
+    /// Returns true if the component is absent/unreadable so non-phased mobs aren't dropped.</summary>
+    public bool ReadIsTargetable(nint entity)
+    {
+        if (!_targetableAddr.TryGetValue(entity, out var targ))
+            _targetableAddr[entity] = targ = ResolveComponent(entity, "Targetable");
+        if (targ == 0) return true;
+        return !_reader.TryReadStruct<byte>(targ + Poe2.Targetable.IsTargetable, out var b) || b != 0;
     }
 
     /// <summary>WorldToScreen matrix (16 floats, row-major). Null if unavailable.</summary>

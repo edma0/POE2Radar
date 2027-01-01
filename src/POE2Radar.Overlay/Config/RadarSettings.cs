@@ -91,11 +91,12 @@ public sealed class RadarSettings
     // Auto-flask stays foreground-gated regardless (safety). Default off (overlay hides when unfocused).
     public bool AlwaysShowOverlay { get; set; } = false;
 
-    // Hide the map radar while the matching game panel is open. Each flag is independent.
-    public bool HideMapOnInventory { get; set; } = true;
+    // Hide the map radar while the matching game panel (or screen side) is open. Each flag is independent.
+    public bool HideMapOnInventory { get; set; } = false;
     public bool HideMapOnRitual { get; set; } = true;
-    public bool HideMapOnStash { get; set; } = true;
-    public bool HideMapOnOtherPanels { get; set; } = true;
+    public bool HideMapOnLeftPanel { get; set; } = true;
+    public bool HideMapOnRightPanel { get; set; } = true;
+    public bool HideMapOnFullscreenPanel { get; set; } = true;
 
     // NOTE: the atlas canvas→screen projection has NO stored settings — it's derived live from the game
     // window height (UIscale = winH/1600 × live zoom) in RadarApp.AtlasProjection, so it's resolution-
@@ -225,6 +226,9 @@ public sealed class RadarSettings
     // ── Player minion HUD: count of spawned minions plus the lowest-HP ones. ──
     public MinionHudSettings Minions { get; set; } = new();
 
+    // ── Character stats HUD: level/XP/kills/area time, gold + area gain, defenses, resistances, regen. ──
+    public CharacterStatsSettings CharacterStats { get; set; } = new();
+
     // ── Walkable-terrain bitmap colors/transparency. Defaults reproduce the old hardcoded wash. ──
     public TerrainSettings Terrain { get; set; } = new();
 
@@ -246,6 +250,15 @@ public sealed class RadarSettings
 
     // ── Classic Expedition explosive path planner & overlay (settings in web app; overlay strictly draws circles/path/red X). ──
     public ExpeditionSettings Expedition { get; set; } = new();
+
+    // ── Opt-in skill automation (hotbar skill picker + composable conditions; gated by foreground,
+    //    alive, pause/chat/panel blockers, hideout/town gate, cooldowns, and F8 master kill-switch). ──
+    private AutomationSettings _automation = new AutomationSettings().Sanitized();
+    public AutomationSettings Automation
+    {
+        get => Volatile.Read(ref _automation);
+        set => Volatile.Write(ref _automation, (value ?? new AutomationSettings()).Sanitized());
+    }
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -282,6 +295,8 @@ public sealed class RadarSettings
             loaded.Expedition ??= new ExpeditionSettings();
             loaded.AutoRadar ??= new AutoRadarSettings();
             loaded.Minions = (loaded.Minions ?? new MinionHudSettings()).Sanitized();
+            loaded.CharacterStats = (loaded.CharacterStats ?? new CharacterStatsSettings()).Sanitized();
+            loaded.Automation = (loaded.Automation ?? new AutomationSettings()).Sanitized();
             loaded.StashValue = (loaded.StashValue ?? new StashValueSettings()).Sanitized();
             loaded.ItemHighlight ??= ItemHighlightSettings.CreateDefault();
             loaded.ItemHighlight.Sanitize();
@@ -377,8 +392,9 @@ public sealed class RadarSettings
             if (root.ValueKind != JsonValueKind.Object) return false;
             if (root.TryGetProperty("hideMapOnInventory", out _)
                 || root.TryGetProperty("hideMapOnRitual", out _)
-                || root.TryGetProperty("hideMapOnStash", out _)
-                || root.TryGetProperty("hideMapOnOtherPanels", out _))
+                || root.TryGetProperty("hideMapOnLeftPanel", out _)
+                || root.TryGetProperty("hideMapOnRightPanel", out _)
+                || root.TryGetProperty("hideMapOnFullscreenPanel", out _))
                 return false;
             if (!root.TryGetProperty("hideMapOnPanels", out var old)
                 || old.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
@@ -386,8 +402,9 @@ public sealed class RadarSettings
             var enabled = old.GetBoolean();
             HideMapOnInventory = enabled;
             HideMapOnRitual = enabled;
-            HideMapOnStash = enabled;
-            HideMapOnOtherPanels = enabled;
+            HideMapOnLeftPanel = enabled;
+            HideMapOnRightPanel = enabled;
+            HideMapOnFullscreenPanel = enabled;
             return true;
         }
         catch (JsonException) { return false; }
@@ -498,6 +515,15 @@ public sealed class MinionHudSettings
     public bool RowCards { get; set; } = true;     // separate background box per minion row
     public bool TextShadow { get; set; } = true;   // 1px dark drop-shadow behind text + dark HP bar border
     public bool RowDividers { get; set; } = true;  // faint horizontal divider line between rows
+    public bool ShowIcons { get; set; } = true;    // official PoE2 skill icon to the left of each minion count
+    public bool OrderBySkillSlot { get; set; } = true; // sort minions by Skills-panel slot order (non-skill minions at bottom)
+    public bool HideOnInventory { get; set; } = false;
+    public bool HideOnRitual { get; set; } = true;
+    public bool HideOnLeftPanel { get; set; } = true;
+    public bool HideOnRightPanel { get; set; } = false;
+    public bool HideOnFullscreenPanel { get; set; } = true;
+    /// <summary>Last Skills-panel UI slot order captured per character name, preserved across zone changes and restarts.</summary>
+    public Dictionary<string, List<string>> SavedSkillSlots { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public MinionHudSettings Sanitized()
     {
@@ -516,6 +542,88 @@ public sealed class MinionHudSettings
         CountColor = HexOr(CountColor, "#FFFFFF");
         BackgroundColor = HexOr(BackgroundColor, "#0D0D0D");
         BackgroundOpacity = Math.Clamp(BackgroundOpacity, 0f, 1f);
+        var cleanSlots = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        if (SavedSkillSlots is not null)
+        {
+            foreach (var (ch, list) in SavedSkillSlots)
+            {
+                if (string.IsNullOrWhiteSpace(ch) || list is not { Count: > 0 }) continue;
+                var items = list.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Take(64).ToList();
+                if (items.Count > 0) cleanSlots[ch.Trim()] = items;
+            }
+        }
+        SavedSkillSlots = cleanSlots;
+        return this;
+    }
+
+    private static string HexOr(string? color, string fallback) =>
+        color is { Length: 7 } && color[0] == '#'
+        && Uri.IsHexDigit(color[1]) && Uri.IsHexDigit(color[2]) && Uri.IsHexDigit(color[3])
+        && Uri.IsHexDigit(color[4]) && Uri.IsHexDigit(color[5]) && Uri.IsHexDigit(color[6])
+            ? color.ToUpperInvariant()
+            : fallback;
+}
+
+/// <summary>
+/// Screen HUD for live character stats: level/XP/kills/area time, Gold (+ gained in area),
+/// defenses (Armour/Evasion/Block), resistances (Fire/Cold/Lightning/Chaos with over/under cap),
+/// and optional Life/ES/Mana regeneration. Defaults match the user's preferred Character-Data layout.
+/// </summary>
+public sealed class CharacterStatsSettings
+{
+    public bool Enabled { get; set; } = true;
+    public float PosX { get; set; } = 742f;
+    public float PosY { get; set; } = 1267f;
+    public float FontSize { get; set; } = 13f;
+    public float ColumnGap { get; set; } = 36f;
+    public bool ShowBackground { get; set; } = true;
+    public string BackgroundColor { get; set; } = "#000000";
+    public float BackgroundOpacity { get; set; } = 0.40f;
+    public bool TextShadow { get; set; } = true;
+    public bool HideOnPanels { get; set; } = false;
+
+    public bool ShowLevel { get; set; } = true;
+    public string LevelColor { get; set; } = "#FFFFFF";
+
+    public bool ShowGold { get; set; } = true;
+    public string GoldColor { get; set; } = "#CBAF5A";
+
+    public bool ShowDefenses { get; set; } = true;
+    public string ArmorColor { get; set; } = "#C8C8C8";
+    public string EvasionColor { get; set; } = "#96C896";
+    public string BlockColor { get; set; } = "#C89696";
+
+    public bool ShowResistances { get; set; } = true;
+    public string FireColor { get; set; } = "#FF5555";
+    public string ColdColor { get; set; } = "#4D86FF";
+    public string LightningColor { get; set; } = "#FDF54B";
+    public string ChaosColor { get; set; } = "#FF5BB3";
+
+    public bool ShowRegen { get; set; } = false;
+    public string LifeRegenColor { get; set; } = "#FF5555";
+    public string EsRegenColor { get; set; } = "#4DA0FF";
+    public string ManaRegenColor { get; set; } = "#4DA0FF";
+
+    public CharacterStatsSettings Sanitized()
+    {
+        PosX = Math.Clamp(PosX, 0f, 4000f);
+        PosY = Math.Clamp(PosY, 0f, 4000f);
+        FontSize = Math.Clamp(FontSize, 9f, 32f);
+        ColumnGap = Math.Clamp(ColumnGap, 4f, 300f);
+        BackgroundColor = HexOr(BackgroundColor, "#000000");
+        BackgroundOpacity = Math.Clamp(BackgroundOpacity, 0f, 1f);
+        LevelColor = HexOr(LevelColor, "#FFFFFF");
+        GoldColor = HexOr(GoldColor, "#CBAF5A");
+        ArmorColor = HexOr(ArmorColor, "#C8C8C8");
+        EvasionColor = HexOr(EvasionColor, "#96C896");
+        BlockColor = HexOr(BlockColor, "#C89696");
+        FireColor = HexOr(FireColor, "#FF5555");
+        ColdColor = HexOr(ColdColor, "#4D86FF");
+        LightningColor = HexOr(LightningColor, "#FDF54B");
+        ChaosColor = HexOr(ChaosColor, "#FF5BB3");
+        LifeRegenColor = HexOr(LifeRegenColor, "#FF5555");
+        EsRegenColor = HexOr(EsRegenColor, "#4DA0FF");
+        ManaRegenColor = HexOr(ManaRegenColor, "#4DA0FF");
         return this;
     }
 
@@ -731,6 +839,7 @@ public sealed record AutoRadarSettings
     public bool Checkpoints { get; init; } = true;
     public bool Rewards { get; init; } = true;
     public bool Mechanics { get; init; }
+    public bool RoutesOnlyOnFullMap { get; init; }
 }
 
 public sealed class GroundItemSettings
@@ -835,4 +944,211 @@ public sealed class RadarStyles
         // the ShrineFireDaemon effect carrier — none of which are the clickable shrine mechanic.
         new() { Name = "Shrine",     Match = new() { "Metadata/Shrines/" },                  Shape = "Star",     Color = "#7DFF7D", Opacity = 1f, Size = 6f },
     };
+}
+
+/// <summary>Opt-in hotbar skill automation settings (separate from Auto-Flask; shares F8 kill-switch).</summary>
+public sealed class AutomationSettings
+{
+    public bool Enabled { get; set; } = false;
+    public bool AllowInHideoutOrTown { get; set; } = false;
+    public bool PauseWhenPanelsOpen { get; set; } = true;
+    public int GlobalMinSpacingMs { get; set; } = 150;
+    public string ActiveProfileId { get; set; } = "";
+    public List<AutomationProfile> Profiles { get; set; } = new();
+    /// <summary>Maps character name (case-insensitive) → last-selected profile ID for auto-switching.</summary>
+    public Dictionary<string, string> CharacterProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    // Legacy flat rules list — migrated automatically into the "Default" profile on load if Profiles is empty.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<AutomationRule>? Rules { get; set; }
+
+    [JsonIgnore]
+    public AutomationProfile? ActiveProfile
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(ActiveProfileId) || Profiles is not { Count: > 0 })
+                return null;
+            for (var i = 0; i < Profiles.Count; i++)
+                if (string.Equals(Profiles[i].Id, ActiveProfileId, StringComparison.Ordinal))
+                    return Profiles[i];
+            return null;
+        }
+    }
+
+    private static readonly List<AutomationRule> EmptyRules = new();
+
+    [JsonIgnore]
+    public List<AutomationRule> ActiveRules => ActiveProfile?.Rules ?? EmptyRules;
+
+    public AutomationSettings Sanitized()
+    {
+        GlobalMinSpacingMs = Math.Clamp(GlobalMinSpacingMs, 50, 5000);
+        Profiles ??= new List<AutomationProfile>();
+
+        // One-time seamless migration from legacy flat Rules -> "Default" profile.
+        if (Profiles.Count == 0 && Rules is { Count: > 0 })
+        {
+            Profiles.Add(new AutomationProfile
+            {
+                Id = "default",
+                Name = "Default",
+                Rules = Rules,
+            });
+            if (string.IsNullOrWhiteSpace(ActiveProfileId))
+                ActiveProfileId = "default";
+        }
+        else if (Profiles.Count == 0)
+        {
+            Profiles.Add(new AutomationProfile { Id = "default", Name = "Default" });
+        }
+
+        var cleaned = new List<AutomationProfile>(Profiles.Count);
+        var usedIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var p in Profiles)
+        {
+            if (p is null) continue;
+            var sp = p.Sanitized();
+            if (!usedIds.Add(sp.Id)) sp.Id = Guid.NewGuid().ToString("N")[..10];
+            cleaned.Add(sp);
+        }
+        if (cleaned.Count == 0)
+            cleaned.Add(new AutomationProfile { Id = "default", Name = "Default" });
+
+        Profiles = cleaned;
+        ActiveProfileId = (ActiveProfileId ?? "").Trim();
+        // Allow "" (= None / unassigned). Only reset to "" if pointing at a deleted/missing profile.
+        if (ActiveProfileId.Length > 0 && !Profiles.Any(p => p.Id == ActiveProfileId))
+            ActiveProfileId = "";
+
+        // Sanitize CharacterProfiles: case-insensitive map, drop entries pointing to deleted profiles.
+        var validIds = new HashSet<string>(Profiles.Select(p => p.Id), StringComparer.Ordinal);
+        var cleanChars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (CharacterProfiles is not null)
+        {
+            foreach (var (ch, pid) in CharacterProfiles)
+                if (!string.IsNullOrWhiteSpace(ch) && !string.IsNullOrWhiteSpace(pid) && validIds.Contains(pid.Trim()))
+                    cleanChars[ch.Trim()] = pid.Trim();
+        }
+        CharacterProfiles = cleanChars;
+
+        // Clear legacy flat list so rules only live inside Profiles without duplication.
+        Rules = null;
+        return this;
+    }
+
+    /// <summary>
+    /// Auto-selects the saved profile for <paramref name="charName"/>, or deselects (<c>""</c>)
+    /// when this character hasn't been assigned a profile yet so swapping characters never fires
+    /// another character's rules by mistake.
+    /// </summary>
+    public bool SelectProfileForCharacter(string? charName)
+    {
+        if (string.IsNullOrWhiteSpace(charName)) return false;
+        var target = CharacterProfiles.TryGetValue(charName.Trim(), out var pid)
+                     && Profiles.Any(p => p.Id == pid)
+            ? pid
+            : "";
+        if (string.Equals(ActiveProfileId, target, StringComparison.Ordinal)) return false;
+        ActiveProfileId = target;
+        return true;
+    }
+
+    public void RememberCharacterProfile(string? charName)
+    {
+        if (string.IsNullOrWhiteSpace(charName)) return;
+        var key = charName.Trim();
+        if (string.IsNullOrWhiteSpace(ActiveProfileId))
+            CharacterProfiles.Remove(key);
+        else
+            CharacterProfiles[key] = ActiveProfileId;
+    }
+}
+
+public sealed class AutomationProfile
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
+    public string Name { get; set; } = "Default";
+    public List<AutomationRule> Rules { get; set; } = new();
+
+    public AutomationProfile Sanitized()
+    {
+        Id = string.IsNullOrWhiteSpace(Id) ? Guid.NewGuid().ToString("N")[..10] : Id.Trim();
+        Name = string.IsNullOrWhiteSpace(Name) ? "Unnamed Profile" : Name.Trim();
+        if (Name.Length > 60) Name = Name[..60];
+        Rules ??= new List<AutomationRule>();
+        var cleaned = new List<AutomationRule>(Rules.Count);
+        foreach (var r in Rules)
+            if (r is not null) cleaned.Add(r.Sanitized());
+        Rules = cleaned;
+        return this;
+    }
+}
+
+public sealed class AutomationRule
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
+    public string Name { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+    public string SkillInternalName { get; set; } = "";
+    public string SkillDisplayName { get; set; } = "";
+    public string KeyOverride { get; set; } = "";
+    public int CooldownMs { get; set; } = 1000;
+    public string MatchMode { get; set; } = "All"; // "All" (AND) or "Any" (OR)
+    public bool RequireCanBeUsed { get; set; } = true;
+    public List<AutomationCondition> Conditions { get; set; } = new();
+
+    public AutomationRule Sanitized()
+    {
+        Id = string.IsNullOrWhiteSpace(Id) ? Guid.NewGuid().ToString("N")[..10] : Id.Trim();
+        Name = (Name ?? "").Trim();
+        SkillInternalName = (SkillInternalName ?? "").Trim();
+        SkillDisplayName = (SkillDisplayName ?? "").Trim();
+        KeyOverride = (KeyOverride ?? "").Trim();
+        CooldownMs = Math.Clamp(CooldownMs, 100, 600_000);
+        MatchMode = string.Equals(MatchMode, "Any", StringComparison.OrdinalIgnoreCase) ? "Any" : "All";
+        Conditions ??= new List<AutomationCondition>();
+        var cleanConds = new List<AutomationCondition>(Conditions.Count);
+        foreach (var c in Conditions)
+            if (c is not null) cleanConds.Add(c.Sanitized());
+        Conditions = cleanConds;
+        return this;
+    }
+}
+
+public sealed class AutomationCondition
+{
+    // Supported Types:
+    //   "LifePct", "EsPct", "ManaPct", "TimeSinceUsedSec", "SkillCanBeUsed",
+    //   "NearbyEnemies", "MissingBuff", "HasBuff"
+    public string Type { get; set; } = "EsPct";
+    public string Op { get; set; } = "<";          // "<", "<=", ">", ">=", "=="
+    public double Value { get; set; } = 50;        // % threshold, seconds, or remaining uses
+    public string Text { get; set; } = "";         // buff name (substring or exact)
+    public string Rarity { get; set; } = "Unique"; // "Any", "Magic+", "Rare+", "Unique"
+    public double Range { get; set; } = 60;        // grid units (≈ 1 screen ~ 60-80 grid units)
+    public int MinCount { get; set; } = 1;         // minimum nearby enemies
+    public bool TargetableOnly { get; set; } = true;
+
+    public AutomationCondition Sanitized()
+    {
+        Type = (Type ?? "EsPct").Trim();
+        Op = Op switch
+        {
+            "<" or "<=" or ">" or ">=" or "==" => Op,
+            _ => "<",
+        };
+        if (!double.IsFinite(Value)) Value = 0;
+        Value = Math.Clamp(Value, 0, 10000);
+        Text = (Text ?? "").Trim();
+        Rarity = Rarity switch
+        {
+            "Any" or "Magic+" or "Rare+" or "Unique" => Rarity,
+            _ => "Any",
+        };
+        if (!double.IsFinite(Range)) Range = 60;
+        Range = Math.Clamp(Range, 5, 250);
+        MinCount = Math.Clamp(MinCount, 1, 50);
+        return this;
+    }
 }

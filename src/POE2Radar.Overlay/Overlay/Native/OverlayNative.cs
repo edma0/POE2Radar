@@ -141,6 +141,13 @@ internal static partial class OverlayNative
     [LibraryImport("user32.dll", EntryPoint = "PostQuitMessage")]
     public static partial void PostQuitMessage(int nExitCode);
 
+    /// <summary>
+    /// Permanently disables Windows' DWM "Not Responding" ghost-window replacement for this process
+    /// so the fullscreen transparent overlay can never turn into an opaque frosted white cover over PoE2.
+    /// </summary>
+    [LibraryImport("user32.dll", EntryPoint = "DisableProcessWindowsGhosting")]
+    public static partial void DisableProcessWindowsGhosting();
+
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     public static partial nint GetWindowLongPtrW(nint hwnd, int nIndex);
 

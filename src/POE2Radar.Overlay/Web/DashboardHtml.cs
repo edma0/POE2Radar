@@ -246,7 +246,14 @@ internal static class DashboardHtml
   .catchip.on{color:var(--bg); background:var(--gold); border-color:var(--gold-bright); font-weight:600}
   .catchip input{display:none}
   /* Display-rule rows: collapsed one-line header, expand to the full editor. */
-  .drrow{padding:8px 12px}
+  .drrow{padding:8px 12px; position:relative}
+  .drrow.dragging{opacity:.4; border-color:var(--gold)}
+  .drrow.drop-above{box-shadow:inset 0 2px 0 0 var(--gold-bright)}
+  .drrow.drop-below{box-shadow:inset 0 -2px 0 0 var(--gold-bright)}
+  .drdrag{cursor:grab; color:var(--ink-faint); font-size:13px; line-height:1; padding:2px 3px; user-select:none; flex:none; letter-spacing:-2px}
+  .drdrag:hover{color:var(--gold-bright)}
+  .drdrag:active{cursor:grabbing}
+  .dridx{font-family:monospace; font-size:11px; color:var(--ink-faint); min-width:26px; text-align:right; flex:none; user-select:none}
   .drhead{display:flex; align-items:center; gap:9px; cursor:pointer}
   .drhead .sw{flex:none}
   .drcaret{color:var(--ink-faint); width:10px; font-size:10px; flex:none}
@@ -347,6 +354,44 @@ internal static class DashboardHtml
   .navrow.sel .navname{color:var(--gold-bright)}
   .navtag{font-size:9px; letter-spacing:.12em; text-transform:uppercase; color:var(--ink-faint); border:1px solid var(--line-soft); border-radius:10px; padding:2px 8px; flex:none}
   .navdist{font-family:"Cinzel","Georgia",serif; color:var(--ink-dim); font-size:13px; min-width:48px; text-align:right; flex:none}
+/* Automation tab */
+.auto-hotbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.auto-slot{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:rgba(255,255,255,.025);font-size:12px}
+.auto-key{display:inline-block;min-width:28px;text-align:center;padding:2px 6px;border-radius:5px;border:1px solid rgba(255,210,77,.45);background:rgba(255,210,77,.10);color:#ffd24d;font-weight:700;font-family:monospace;font-size:11px}
+.auto-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--border)}
+.auto-badge.ok{color:#66e066;border-color:rgba(102,224,102,.4);background:rgba(102,224,102,.10)}
+.auto-badge.warn{color:#ffd24d;border-color:rgba(255,210,77,.45);background:rgba(255,210,77,.10)}
+.auto-badge.kill{color:#ff6666;border-color:rgba(255,102,102,.5);background:rgba(255,102,102,.14)}
+.auto-badge.off{color:var(--muted);background:rgba(255,255,255,.04)}
+.auto-rule{border:1px solid var(--border);border-radius:10px;padding:12px;margin-top:10px;background:rgba(255,255,255,.02)}
+.auto-rule.paused{border-color:rgba(255,210,77,.35)}
+.auto-rule-hdr{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+.auto-rule-sub{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:12px;color:var(--muted);margin-bottom:8px}
+.auto-conds{display:flex;flex-direction:column;gap:6px;margin:6px 0 8px}
+.auto-cond{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border-radius:6px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.06);font-size:12px}
+.auto-cond select,.auto-cond input,.auto-rule select,.auto-rule input[type="text"],.auto-rule input[type="number"]{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:5px;padding:4px 7px;font-size:12px}
+.auto-btn{padding:4px 9px;border-radius:5px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:var(--text);cursor:pointer;font-size:11px}
+.auto-btn:hover{border-color:var(--accent);color:var(--accent)}
+.auto-btn.danger:hover{border-color:#ff6666;color:#ff6666}
+.auto-buffs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.auto-buff{padding:2px 7px;border-radius:5px;border:1px solid var(--border);background:rgba(255,255,255,.03);font-family:monospace;font-size:11px;cursor:pointer}
+.auto-buff:hover{border-color:var(--accent)}
+
+/* Voidtools Everything-style instant search bars */
+.q-hide{display:none!important}
+.qbar{display:flex;align-items:center;gap:8px;margin:0 0 12px;flex-wrap:wrap}
+.qbar.inline{margin:8px 0 10px}
+.qbar-wrap{position:relative;flex:1;min-width:220px;display:flex;align-items:center}
+.qbar input[type="search"]{width:100%;padding:7px 64px 7px 11px;font-size:13px;background:#0c0a07;color:var(--ink);border:1px solid var(--line);border-radius:4px}
+.qbar input[type="search"]:focus{outline:none;border-color:var(--gold-deep)}
+.qbar-clr{position:absolute;right:8px;background:none;border:none;color:var(--ink-dim);cursor:pointer;font-size:15px;line-height:1;padding:2px 5px}
+.qbar-clr:hover{color:var(--gold)}
+.qbar-cnt{font-size:11px;font-family:monospace;color:var(--gold);background:rgba(224,179,65,.10);border:1px solid rgba(224,179,65,.3);border-radius:999px;padding:2px 8px;white-space:nowrap}
+.qbar-cnt.zero{color:#ff7b7b;background:rgba(255,102,102,.10);border-color:rgba(255,102,102,.35)}
+.qbar-helpbtn{width:26px;height:28px;padding:0;text-align:center;font-weight:700}
+.qbar-help{width:100%;font-size:11.5px;color:var(--ink-dim);background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:4px;padding:7px 10px;line-height:1.65}
+.qbar-help code{color:var(--gold);background:rgba(255,255,255,.06);padding:1px 4px;border-radius:3px;font-family:monospace}
+.q-empty{padding:14px 12px;text-align:center;color:var(--ink-dim);font-size:12.5px;border:1px dashed var(--line);border-radius:6px;margin:6px 0}
 </style>
 </head>
 <body>
@@ -410,6 +455,7 @@ internal static class DashboardHtml
         <button class="tab" data-tab="atlas">Atlas</button>
         <button class="tab" data-tab="expedition">Expedition</button>
         <button class="tab" data-tab="value">Item Value</button>
+        <button class="tab" data-tab="automation">Automation</button>
         <button class="tab" data-tab="settings">Settings</button>
       </div>
 
@@ -418,7 +464,23 @@ internal static class DashboardHtml
           <div class="card" style="grid-column:1/-1">
             <h3>Display Rules <span class="tag">&middot; one ordered ruleset &mdash; first match wins</span></h3>
             <div class="row"><div class="rl hint-row">The single source of truth for how every entity draws. Each entity is matched <b>top&ndash;to&ndash;bottom</b>; the <b>first enabled rule that matches</b> decides everything &mdash; its icon &amp; color, whether it&rsquo;s hidden, whether it shows an HP bar, and whether it&rsquo;s auto-pathed. Reorder with &#9650;/&#9660; to change precedence. A rule matches on any mix of <i>type, metadata terms, monster mods (auras/buffs), rarity, reaction, life, chest/POI/encounter state</i>; a blank condition means &ldquo;any&rdquo;. No more conflicting filters &mdash; if two rules could match, the higher one wins.</div></div>
+            <div class="qbar inline" data-qbar="drules">
+              <div class="qbar-wrap">
+                <input type="search" id="drSearch" placeholder="Instant search display rules… (space=AND  |=OR  !=NOT  &quot;phrase&quot;  *  &lt;group&gt;  ww:  regex:)" autocomplete="off">
+                <button type="button" class="qbar-clr" data-qclr hidden title="Clear search (Esc)">&times;</button>
+              </div>
+              <span class="qbar-cnt" data-qcnt hidden></span>
+              <button type="button" class="chip qbar-helpbtn" data-qhelpbtn title="Search syntax (voidtools Everything-style)">?</button>
+              <div class="qbar-help" data-qhelp hidden>
+                <b>Everything-style search:</b>
+                <code>a b</code> AND &middot; <code>a | b</code> OR (higher precedence) &middot; <code>!term</code> NOT &middot;
+                <code>"exact phrase"</code> &middot; <code>*</code> / <code>?</code> wildcards &middot; <code>&lt;a b&gt;</code> or <code>(a b)</code> group &middot;
+                <code>ww:</code> whole word &middot; <code>case:</code> case-sensitive &middot; <code>exact:</code> exact &middot;
+                <code>startwith:</code> / <code>endwith:</code> &middot; <code>regex:</code> regex
+              </div>
+            </div>
             <div id="drList"></div>
+            <div id="drEmpty" class="q-empty" hidden>No display rules match this search.</div>
             <div class="controls" style="margin:8px 0 0">
               <button class="addbtn" id="drPick" style="width:auto;margin:0;padding:9px 16px">+ Add from game data…</button>
               <button class="addbtn" id="drAdd" style="width:auto;margin:0;padding:9px 16px">+ Add blank rule</button>
@@ -536,6 +598,22 @@ internal static class DashboardHtml
       </section>
 
       <section class="view" data-view="expedition" hidden>
+        <div class="qbar" data-qbar="expedition">
+          <div class="qbar-wrap">
+            <input type="search" id="expSearch" placeholder="Instant search Expedition… (space=AND  |=OR  !=NOT  &quot;phrase&quot;  *  &lt;group&gt;  ww:  regex:)" autocomplete="off">
+            <button type="button" class="qbar-clr" data-qclr hidden title="Clear search (Esc)">&times;</button>
+          </div>
+          <span class="qbar-cnt" data-qcnt hidden></span>
+          <button type="button" class="chip qbar-helpbtn" data-qhelpbtn title="Search syntax (voidtools Everything-style)">?</button>
+          <div class="qbar-help" data-qhelp hidden>
+            <b>Everything-style search:</b>
+            <code>a b</code> AND &middot; <code>a | b</code> OR (higher precedence) &middot; <code>!term</code> NOT &middot;
+            <code>"exact phrase"</code> &middot; <code>*</code> / <code>?</code> wildcards &middot; <code>&lt;a b&gt;</code> or <code>(a b)</code> group &middot;
+            <code>ww:</code> whole word &middot; <code>case:</code> case-sensitive &middot; <code>exact:</code> exact &middot;
+            <code>startwith:</code> / <code>endwith:</code> &middot; <code>regex:</code> regex
+          </div>
+        </div>
+        <div id="expEmpty" class="q-empty" hidden>No Expedition settings or modifiers match this search.</div>
         <div class="panel-grid">
           <div class="card" style="grid-column:1/-1">
             <h3 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">Expedition Explosive Planner
@@ -631,6 +709,22 @@ internal static class DashboardHtml
       </section>
 
       <section class="view" data-view="settings" hidden>
+        <div class="qbar" data-qbar="settings">
+          <div class="qbar-wrap">
+            <input type="search" id="setSearch" placeholder="Instant search Settings… (space=AND  |=OR  !=NOT  &quot;phrase&quot;  *  &lt;group&gt;  ww:  regex:)" autocomplete="off">
+            <button type="button" class="qbar-clr" data-qclr hidden title="Clear search (Esc)">&times;</button>
+          </div>
+          <span class="qbar-cnt" data-qcnt hidden></span>
+          <button type="button" class="chip qbar-helpbtn" data-qhelpbtn title="Search syntax (voidtools Everything-style)">?</button>
+          <div class="qbar-help" data-qhelp hidden>
+            <b>Everything-style search:</b>
+            <code>a b</code> AND &middot; <code>a | b</code> OR (higher precedence) &middot; <code>!term</code> NOT &middot;
+            <code>"exact phrase"</code> &middot; <code>*</code> / <code>?</code> wildcards &middot; <code>&lt;a b&gt;</code> or <code>(a b)</code> group &middot;
+            <code>ww:</code> whole word &middot; <code>case:</code> case-sensitive &middot; <code>exact:</code> exact &middot;
+            <code>startwith:</code> / <code>endwith:</code> &middot; <code>regex:</code> regex
+          </div>
+        </div>
+        <div id="setEmpty" class="q-empty" hidden>No settings match this search.</div>
         <div class="panel-grid">
           <div class="card">
             <h3>Radar Display</h3>
@@ -665,10 +759,12 @@ internal static class DashboardHtml
               <label class="sw"><input type="checkbox" data-set="hideMapOnInventory"><span class="track"></span><span class="knob"></span></label></div>
             <div class="row"><div class="rl">Hide map on ritual<small>hide the map radar while the ritual favours shop is open</small></div>
               <label class="sw"><input type="checkbox" data-set="hideMapOnRitual"><span class="track"></span><span class="knob"></span></label></div>
-            <div class="row"><div class="rl">Hide map on stash<small>hide the map radar while the stash is open</small></div>
-              <label class="sw"><input type="checkbox" data-set="hideMapOnStash"><span class="track"></span><span class="knob"></span></label></div>
-            <div class="row"><div class="rl">Hide map on other panels<small>hide the map radar while character, skills, vendor, or another large panel is open</small></div>
-              <label class="sw"><input type="checkbox" data-set="hideMapOnOtherPanels"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Hide map on left panel<small>hide whenever any left-side panel is open (Stash, Character, Social, Vendor, etc.)</small></div>
+              <label class="sw"><input type="checkbox" data-set="hideMapOnLeftPanel"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Hide map on right panel<small>hide whenever any right-side panel is open (Inventory, Skills, etc.)</small></div>
+              <label class="sw"><input type="checkbox" data-set="hideMapOnRightPanel"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Hide map on fullscreen panel<small>hide whenever any fullscreen or large panel is open (Passive Tree, Market, World Map, etc.)</small></div>
+              <label class="sw"><input type="checkbox" data-set="hideMapOnFullscreenPanel"><span class="track"></span><span class="knob"></span></label></div>
             <div class="row"><div class="rl">Hide junk entities<small>suppress cosmetic / FX / daemon dots</small></div>
               <label class="sw"><input type="checkbox" data-set="hideJunk"><span class="track"></span><span class="knob"></span></label></div>
             <div class="row"><div class="rl">Navigation paths<small>draw A&#42; routes to selected landmarks</small></div>
@@ -689,6 +785,7 @@ internal static class DashboardHtml
             <div class="row"><div class="rl">Checkpoints</div><label class="sw"><input type="checkbox" data-ar="checkpoints"><span class="track"></span><span class="knob"></span></label></div>
             <div class="row"><div class="rl">Campaign rewards<small>passives, permanent bonuses and quest rewards</small></div><label class="sw"><input type="checkbox" data-ar="rewards"><span class="track"></span><span class="knob"></span></label></div>
             <div class="row"><div class="rl">Mechanics</div><label class="sw"><input type="checkbox" data-ar="mechanics"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Only show routes on full-screen map<small>hide ground route lines when the Tab map is closed</small></div><label class="sw"><input type="checkbox" data-ar="routesOnlyOnFullMap"><span class="track"></span><span class="knob"></span></label></div>
             <div class="row"><div class="rl hint-row">Manual route choices remain available. F7 clears routes in the current instance; toggling Auto-Radar again resumes discovery.</div></div>
           </div>
           <div class="card">
@@ -755,6 +852,10 @@ internal static class DashboardHtml
               <label>Background<input type="color" class="i-color" data-minionc="backgroundColor"></label>
               <label>BG opacity<input class="numin" type="number" step="0.05" min="0" max="1" data-minion="backgroundOpacity"></label>
             </div>
+            <div class="row"><div class="rl">Show minion icons<small>in-game skill icon to the left of each minion count</small></div>
+              <label class="sw"><input type="checkbox" data-minionb="showIcons"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Order by skill slot<small>sort minions by Skills-panel slot order; minions without a skill slot go at the bottom</small></div>
+              <label class="sw"><input type="checkbox" data-minionb="orderBySkillSlot"><span class="track"></span><span class="knob"></span></label></div>
             <div class="row"><div class="rl">Show percent</div>
               <label class="sw"><input type="checkbox" data-minionb="showPercent"><span class="track"></span><span class="knob"></span></label></div>
             <div class="row"><div class="rl">Show current / max</div>
@@ -767,7 +868,69 @@ internal static class DashboardHtml
               <label class="sw"><input type="checkbox" data-minionb="textShadow"><span class="track"></span><span class="knob"></span></label></div>
             <div class="row"><div class="rl">Row divider lines<small>faint horizontal separator line between minion rows</small></div>
               <label class="sw"><input type="checkbox" data-minionb="rowDividers"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Hide on inventory<small>hide the minion HUD while the inventory is open</small></div>
+              <label class="sw"><input type="checkbox" data-minionb="hideOnInventory"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Hide on ritual<small>hide the minion HUD while the ritual favours shop is open</small></div>
+              <label class="sw"><input type="checkbox" data-minionb="hideOnRitual"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Hide on left panel<small>hide whenever any left-side panel is open (Stash, Character, Social, Vendor, etc.)</small></div>
+              <label class="sw"><input type="checkbox" data-minionb="hideOnLeftPanel"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Hide on right panel<small>hide whenever any right-side panel is open (Inventory, Skills, etc.)</small></div>
+              <label class="sw"><input type="checkbox" data-minionb="hideOnRightPanel"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Hide on fullscreen panel<small>hide whenever any fullscreen or large panel is open (Passive Tree, Market, World Map, etc.)</small></div>
+              <label class="sw"><input type="checkbox" data-minionb="hideOnFullscreenPanel"><span class="track"></span><span class="knob"></span></label></div>
             <div class="row"><div class="rl hint-row">Each row is one minion type, including spectres. Skill effects such as curse zones are left out. The list keeps first-seen order. The default layout puts a large count on the left, with the HP bar above the name on the right. The bar is the lowest HP of that type. Max types 0 shows every type. Bars turn red at or below Low HP %.</div></div>
+          </div>
+          <div class="card">
+            <h3>Character Stats <span class="tag">&middot; XP, stats &amp; gold</span></h3>
+            <div class="row"><div class="rl">Show character stats HUD<small>level/XP/rate/kills/time, gold + area gain, defenses &amp; resistances</small></div>
+              <label class="sw"><input type="checkbox" data-csb="enabled"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="hpshared">
+              <label>Pos X<input class="numin" type="number" step="1" min="0" max="7680" data-cs="posX"></label>
+              <label>Pos Y<input class="numin" type="number" step="1" min="0" max="4320" data-cs="posY"></label>
+              <label>Font size<input class="numin" type="number" step="1" min="8" max="32" data-cs="fontSize"></label>
+              <label>Column gap<input class="numin" type="number" step="1" min="0" max="300" data-cs="columnGap"></label>
+            </div>
+            <div class="row"><div class="rl">Background box</div>
+              <label class="sw"><input type="checkbox" data-csb="showBackground"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="hpshared">
+              <label>Background<input type="color" class="i-color" data-csc="backgroundColor"></label>
+              <label>BG opacity<input class="numin" type="number" step="0.05" min="0" max="1" data-cs="backgroundOpacity"></label>
+            </div>
+            <div class="row"><div class="rl">Text shadow<small>1px dark drop-shadow behind stat lines for readability</small></div>
+              <label class="sw"><input type="checkbox" data-csb="textShadow"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Hide when panels open<small>hide while inventory, stash, ritual, or other UI panels are open</small></div>
+              <label class="sw"><input type="checkbox" data-csb="hideOnPanels"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Level, XP, kills &amp; area time</div>
+              <span class="trow-ctl">
+                <input type="color" class="i-color" data-csc="levelColor">
+                <label class="sw"><input type="checkbox" data-csb="showLevel"><span class="track"></span><span class="knob"></span></label></span></div>
+            <div class="row"><div class="rl">Gold &amp; gold gained in area</div>
+              <span class="trow-ctl">
+                <input type="color" class="i-color" data-csc="goldColor">
+                <label class="sw"><input type="checkbox" data-csb="showGold"><span class="track"></span><span class="knob"></span></label></span></div>
+            <div class="row"><div class="rl">Defenses<small>Armour (PDR%), Evasion (Evade%), Block%</small></div>
+              <label class="sw"><input type="checkbox" data-csb="showDefenses"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="hpshared">
+              <label>Armour<input type="color" class="i-color" data-csc="armorColor"></label>
+              <label>Evasion<input type="color" class="i-color" data-csc="evasionColor"></label>
+              <label>Block<input type="color" class="i-color" data-csc="blockColor"></label>
+            </div>
+            <div class="row"><div class="rl">Resistances<small>Fire, Cold, Lightning, Chaos with over/under-cap diff</small></div>
+              <label class="sw"><input type="checkbox" data-csb="showResistances"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="hpshared">
+              <label>Fire<input type="color" class="i-color" data-csc="fireColor"></label>
+              <label>Cold<input type="color" class="i-color" data-csc="coldColor"></label>
+              <label>Lightning<input type="color" class="i-color" data-csc="lightningColor"></label>
+              <label>Chaos<input type="color" class="i-color" data-csc="chaosColor"></label>
+            </div>
+            <div class="row"><div class="rl">Regeneration<small>Life, Energy Shield &amp; Mana per second</small></div>
+              <label class="sw"><input type="checkbox" data-csb="showRegen"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="hpshared">
+              <label>Life<input type="color" class="i-color" data-csc="lifeRegenColor"></label>
+              <label>ES<input type="color" class="i-color" data-csc="esRegenColor"></label>
+              <label>Mana<input type="color" class="i-color" data-csc="manaRegenColor"></label>
+            </div>
+            <div class="row"><div class="rl hint-row">Area XP, kills, time, and gold gain reset automatically when entering a new area. Position is top-left in overlay window pixels (clamped inside the screen).</div></div>
           </div>
           <div class="card">
             <h3>Terrain <span class="tag">&middot; walkable overlay</span></h3>
@@ -820,6 +983,22 @@ internal static class DashboardHtml
       </section>
 
       <section class="view" data-view="value" hidden>
+        <div class="qbar" data-qbar="value">
+          <div class="qbar-wrap">
+            <input type="search" id="valSearch" placeholder="Instant search Item Value… (space=AND  |=OR  !=NOT  &quot;phrase&quot;  *  &lt;group&gt;  ww:  regex:)" autocomplete="off">
+            <button type="button" class="qbar-clr" data-qclr hidden title="Clear search (Esc)">&times;</button>
+          </div>
+          <span class="qbar-cnt" data-qcnt hidden></span>
+          <button type="button" class="chip qbar-helpbtn" data-qhelpbtn title="Search syntax (voidtools Everything-style)">?</button>
+          <div class="qbar-help" data-qhelp hidden>
+            <b>Everything-style search:</b>
+            <code>a b</code> AND &middot; <code>a | b</code> OR (higher precedence) &middot; <code>!term</code> NOT &middot;
+            <code>"exact phrase"</code> &middot; <code>*</code> / <code>?</code> wildcards &middot; <code>&lt;a b&gt;</code> or <code>(a b)</code> group &middot;
+            <code>ww:</code> whole word &middot; <code>case:</code> case-sensitive &middot; <code>exact:</code> exact &middot;
+            <code>startwith:</code> / <code>endwith:</code> &middot; <code>regex:</code> regex
+          </div>
+        </div>
+        <div id="valEmpty" class="q-empty" hidden>No Item Value settings or rules match this search.</div>
         <div class="panel-grid">
           <!-- Shared pricing config: applies to BOTH the ground overlay and the hover chip. -->
           <div class="card" style="grid-column:1/-1">
@@ -941,6 +1120,67 @@ internal static class DashboardHtml
         <div style="margin-top:18px; height:14px"><span class="saved" id="savedMsg2">&#10003; saved to config</span></div>
       </section>
 
+      <section class="view" data-view="automation" hidden>
+        <div class="panel-grid">
+          <div class="card" style="grid-column:1/-1">
+            <h3 style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+              <span>Skill Automation <span class="tag">&middot; hotbar skills + composable conditions</span></span>
+              <span style="display:flex;align-items:center;gap:8px">
+                <span class="auto-badge off" id="autoGlobalBadge">OFF</span>
+                <button class="auto-btn" id="autoKillBtn" title="Master kill-switch (also bound to F8 in-game)">F8 Kill-Switch</button>
+              </span>
+            </h3>
+            <div class="row"><div class="rl">Enable skill automation<small>Opt-in; foreground-gated, in-game &amp; alive only, auto-pauses when paused or chat is open. Shares the <b>F8</b> kill-switch with Auto-Flask.</small></div>
+              <label class="sw"><input type="checkbox" id="autoEnabled"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Pause when panels open<small>Halt firing while Inventory, Stash, Ritual, Passive Tree, or other game panels are open</small></div>
+              <label class="sw"><input type="checkbox" id="autoPausePanels"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Allow in Hideout / Town<small>Keep off to prevent accidental casts while standing in Hideout or Town</small></div>
+              <label class="sw"><input type="checkbox" id="autoAllowTown"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Global tap spacing (ms)<small>Minimum delay between any two automated skill presses so inputs never collide</small></div>
+              <input class="numin" type="number" step="25" min="50" max="5000" id="autoSpacing"></div>
+          </div>
+
+          <div class="card" style="grid-column:1/-1">
+            <h3>Live Hotbar <span class="tag" id="autoHotbarTag">&middot; scanning&hellip;</span></h3>
+            <div class="row"><div class="rl hint-row">Skills currently bound on your character&rsquo;s hotbar (auto-detected from memory with their exact keybinds &amp; cooldown state). If a rule&rsquo;s skill is swapped off the bar, that rule automatically pauses until it&rsquo;s back.</div></div>
+            <div id="autoHotbarStrip" class="auto-hotbar"></div>
+            <details id="autoBuffDetails" style="margin-top:12px">
+              <summary style="cursor:pointer;font-size:12px;color:var(--muted)">Buffs Seen This Session (<span id="autoBuffCount">0</span>) &mdash; most recent first; closes/reopens to refresh, click to copy</summary>
+              <div id="autoBuffStrip" class="auto-buffs"></div>
+            </details>
+            <datalist id="autoBuffList"></datalist>
+          </div>
+
+          <div class="card" style="grid-column:1/-1">
+            <h3 style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+              <span>Skill Rules <span class="tag">&middot; evaluated top-to-bottom</span></span>
+              <span style="display:flex;flex-wrap:wrap;gap:6px">
+                <button class="auto-btn" id="autoAddRule">+ Add Rule</button>
+                <button class="auto-btn" id="autoPresetEs">+ Preset: ES &lt; 50%</button>
+                <button class="auto-btn" id="autoPresetUnique">+ Preset: Unique Nearby</button>
+                <button class="auto-btn" id="autoPresetBuff">+ Preset: Keep Buff Up</button>
+              </span>
+            </h3>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;margin:8px 0 6px;border:1px solid var(--border);border-radius:8px;background:rgba(255,255,255,.025);font-size:12px">
+              <span style="opacity:.75;font-weight:600">Profile:</span>
+              <select id="autoProfileSel" style="min-width:190px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:5px;padding:4px 7px;font-size:12px"></select>
+              <input type="text" id="autoProfileName" placeholder="Profile name" style="width:165px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:5px;padding:4px 7px;font-size:12px" title="Rename the active profile">
+              <button class="auto-btn" id="autoProfileNew">+ New</button>
+              <button class="auto-btn" id="autoProfileDup" title="Clone the active profile">Duplicate</button>
+              <button class="auto-btn danger" id="autoProfileDel" title="Delete the active profile">Delete</button>
+              <span id="autoProfileCharNote" style="margin-left:auto;font-size:11px;color:var(--muted)"></span>
+            </div>
+            <div id="autoRulesList"></div>
+          </div>
+
+          <div class="card" style="grid-column:1/-1">
+            <h3>Recent Activity <span class="tag">&middot; last 16 automated skill casts</span></h3>
+            <div id="autoFireLog" style="font-size:12px;color:var(--muted);margin-top:6px">No automated casts yet.</div>
+          </div>
+        </div>
+        <div style="margin-top:18px; height:14px"><span class="saved" id="savedMsgAuto">&#10003; saved to config</span></div>
+      </section>
+
     </main>
   </div>
 </div>
@@ -963,6 +1203,7 @@ $$('.tab').forEach(t=>t.onclick=()=>{
   if(activeTab==='landmarks') loadLandmarks();
   if(activeTab==='atlas'){ if(!atlasData) loadAtlas(); else renderAtlas(); }
   if(activeTab==='expedition') pollExpedition(true);
+  if(activeTab==='automation') pollAutomation(true);
 });
 
 /* ── polling (left rail vitals/zone/census) ── */
@@ -977,6 +1218,7 @@ async function tick(){
     renderState();
     if(activeTab==='value') pollPrices();   // keep the league/status live (prices load a few s after launch)
     if(activeTab==='expedition') pollExpedition(false);
+    if(activeTab==='automation') pollAutomation(false);
     if(activeTab==='settings') pollAutoRadar();
   }catch(e){ setConn(false); }
 }
@@ -1002,7 +1244,8 @@ async function loadSettings(){
     rare = s.rareScoring || null;
     renderAutoRadar(s.autoRadar);
     minions = s.minions || null;
-    renderHpBars(); renderMinions(); renderTerrain(); renderGround(); renderHover(); renderStashValue(); renderMono(); renderExchange(); renderItemHighlights(); renderRareScoring();
+    charStats = s.characterStats || null;
+    renderHpBars(); renderMinions(); renderCharStats(); renderTerrain(); renderGround(); renderHover(); renderStashValue(); renderMono(); renderExchange(); renderItemHighlights(); renderRareScoring();
   }catch(e){}
 }
 
@@ -1094,6 +1337,7 @@ function renderItemHighlights(){
     ih.rules.push({id:'rule-'+Date.now(),name:'New rule',badge:'Item',scope:'Both',enabled:true,color:'#ffd926',itemTypes:[],rarities:[],modClauses:[],minSockets:0});
     renderItemHighlights();saveItemHighlights();
   };
+  applyCardSearch('value');
 }
 let hover = null;
 function renderHover(){
@@ -1274,6 +1518,19 @@ function wireMinions(){
   $$('[data-minions]').forEach(el=>{ el.onchange=()=>{ if(minions){ minions[el.dataset.minions]=el.value; saveMinions(); } }; });
   $$('[data-minion]').forEach(el=>{ el.onchange=()=>{ const v=parseFloat(el.value); if(!isNaN(v)&&minions){ minions[el.dataset.minion]=v; saveMinions(); } }; });
   $$('[data-minionc]').forEach(el=>{ el.onchange=()=>{ if(minions){ minions[el.dataset.minionc]=el.value; saveMinions(); } }; });
+}
+let charStats=null;
+const saveCharStats=()=>{ if(charStats) saveSetting('characterStats',charStats); };
+function renderCharStats(){
+  if(!charStats) return;
+  $$('[data-csb]').forEach(el=>{ el.checked=!!charStats[el.dataset.csb]; });
+  $$('[data-cs]').forEach(el=>{ if(charStats[el.dataset.cs]!==undefined) el.value=charStats[el.dataset.cs]; });
+  $$('[data-csc]').forEach(el=>{ el.value=charStats[el.dataset.csc]||'#ffffff'; });
+}
+function wireCharStats(){
+  $$('[data-csb]').forEach(el=>{ el.onchange=()=>{ if(charStats){ charStats[el.dataset.csb]=el.checked; saveCharStats(); } }; });
+  $$('[data-cs]').forEach(el=>{ el.onchange=()=>{ const v=parseFloat(el.value); if(!isNaN(v)&&charStats){ charStats[el.dataset.cs]=v; saveCharStats(); } }; });
+  $$('[data-csc]').forEach(el=>{ el.onchange=()=>{ if(charStats){ charStats[el.dataset.csc]=el.value; saveCharStats(); } }; });
 }
 
 function renderHpBars(){
@@ -1497,18 +1754,28 @@ function drRow(r,i){
     </div>`:'';
   return `<div class="mechrow drrow${r.hide?' hideon':''}${open?' open':''}${r.enabled?'':' off'}" data-i="${i}">
     <div class="drhead">
+      <span class="drdrag" title="drag to reorder">⋮⋮</span>
+      <span class="dridx" title="rule order (#1 = highest precedence)">#${i+1}</span>
       <label class="sw" title="enabled"><input type="checkbox" class="dr-en"${r.enabled?' checked':''}><span class="track"></span><span class="knob"></span></label>
       <span class="drcaret">${open?'▾':'▸'}</span>
       <span class="drswatch" style="color:${r.color||'#fff'}">${r.hide?'':iconSvg(r.shape,r.color)}</span>
       <span class="drnm">${esc(r.name||'(unnamed)')}</span>
       <span class="drsum">${drSummary(r)}</span>
       <span class="drbadges">${badges}</span>
-      <span class="drord"><button class="ordbtn dr-up" title="higher precedence">▲</button><button class="ordbtn dr-dn" title="lower precedence">▼</button></span>
+      <span class="drord">
+        <button class="ordbtn dr-top" title="bring to top (highest precedence)">⤒</button>
+        <button class="ordbtn dr-up" title="higher precedence">▲</button>
+        <button class="ordbtn dr-dn" title="lower precedence">▼</button>
+        <button class="ordbtn dr-bot" title="bring to bottom (lowest precedence)">⤓</button>
+        <button class="ordbtn dr-dup" title="duplicate rule below">⧉</button>
+      </span>
       <button class="delbtn dr-del" title="remove">✕</button>
     </div>
     ${body}
   </div>`;
 }
+let _drDragIdx=-1;
+function clearDrDropMarks(){ $$('#drList .drrow').forEach(x=>x.classList.remove('dragging','drop-above','drop-below')); }
 function renderDrules(){
   const host=$('#drList'); if(!host) return;
   host.innerHTML = drules.length ? drules.map(drRow).join('') : '<div class="row"><div class="rl hint-row">No display rules yet. Add one below.</div></div>';
@@ -1516,11 +1783,62 @@ function renderDrules(){
     const i=+row.dataset.i, r=drules[i]; if(!r) return;
     const save=saveDrules;
     // Header (always present): click anywhere except a control toggles expand.
-    row.querySelector('.drhead').onclick=e=>{ if(e.target.closest('input,button,select,label,.drord')) return; r._open=!r._open; renderDrules(); };
+    row.querySelector('.drhead').onclick=e=>{ if(e.target.closest('input,button,select,label,.drord,.drdrag')) return; r._open=!r._open; renderDrules(); };
     row.querySelector('.dr-en').onchange=e=>{ r.enabled=e.target.checked; row.classList.toggle('off',!r.enabled); save(); };
+    row.querySelector('.dr-top').onclick=()=>{ if(i>0){ const [moved]=drules.splice(i,1); drules.unshift(moved); renderDrules(); save(); } };
     row.querySelector('.dr-up').onclick=()=>{ if(i>0){ const t=drules[i-1]; drules[i-1]=drules[i]; drules[i]=t; renderDrules(); save(); } };
     row.querySelector('.dr-dn').onclick=()=>{ if(i<drules.length-1){ const t=drules[i+1]; drules[i+1]=drules[i]; drules[i]=t; renderDrules(); save(); } };
+    row.querySelector('.dr-bot').onclick=()=>{ if(i<drules.length-1){ const [moved]=drules.splice(i,1); drules.push(moved); renderDrules(); save(); } };
+    row.querySelector('.dr-dup').onclick=()=>{
+      const copy=JSON.parse(JSON.stringify(r));
+      delete copy._modGroup;
+      copy.name=(copy.name||'Rule')+' (copy)';
+      copy._open=true;
+      drules.splice(i+1,0,copy);
+      renderDrules(); save();
+      const dupEl=host.querySelector(`.drrow[data-i="${i+1}"]`);
+      if(dupEl) dupEl.scrollIntoView({block:'nearest'});
+    };
     row.querySelector('.dr-del').onclick=()=>{ drules.splice(i,1); renderDrules(); save(); };
+    // Drag-and-drop reorder via the ⋮⋮ handle (doesn't interfere with text selection in inputs).
+    const handle=row.querySelector('.drdrag');
+    if(handle){
+      handle.onmousedown=()=>{ row.draggable=true; };
+      handle.onmouseup=()=>{ row.draggable=false; };
+    }
+    row.ondragstart=e=>{
+      if(!row.draggable){ e.preventDefault(); return; }
+      _drDragIdx=i;
+      row.classList.add('dragging');
+      e.dataTransfer.effectAllowed='move';
+      try{ e.dataTransfer.setData('text/plain', String(i)); }catch(_){}
+    };
+    row.ondragend=()=>{ row.draggable=false; _drDragIdx=-1; clearDrDropMarks(); };
+    row.ondragover=e=>{
+      if(_drDragIdx<0 || _drDragIdx===i) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect='move';
+      const rect=row.getBoundingClientRect();
+      const above=(e.clientY - rect.top) < rect.height * 0.5;
+      clearDrDropMarks();
+      host.querySelector(`.drrow[data-i="${_drDragIdx}"]`)?.classList.add('dragging');
+      row.classList.add(above?'drop-above':'drop-below');
+    };
+    row.ondrop=e=>{
+      e.preventDefault();
+      if(_drDragIdx<0 || _drDragIdx===i){ clearDrDropMarks(); return; }
+      const rect=row.getBoundingClientRect();
+      const above=(e.clientY - rect.top) < rect.height * 0.5;
+      let target=above ? i : i+1;
+      const from=_drDragIdx;
+      _drDragIdx=-1;
+      clearDrDropMarks();
+      if(from<target) target--;
+      if(from===target) return;
+      const [moved]=drules.splice(from,1);
+      drules.splice(target,0,moved);
+      renderDrules(); save();
+    };
     if(!r._open) return; // body controls only exist when expanded
     const pk=row.querySelector('.iconpick');
     row.querySelector('.dr-name').onchange=e=>{ r.name=e.target.value; save(); };
@@ -1537,8 +1855,9 @@ function renderDrules(){
     row.querySelector('.dr-label').onchange=e=>{ r.label=e.target.value; save(); };
     row.querySelector('.dr-nav').onchange=e=>{ r.navigable=e.target.checked; save(); };
   });
+  applyDrSearch();
 }
-$('#drAdd')?.addEventListener('click',()=>{ drules.push({enabled:true,name:'New rule',categories:[],match:[],shape:'Circle',color:'#ffd926',opacity:1,size:4,_open:true}); renderDrules(); saveDrules(); });
+$('#drAdd')?.addEventListener('click',()=>{ if($('#drSearch')?.value) $('#drSearch').value=''; drules.push({enabled:true,name:'New rule',categories:[],match:[],shape:'Circle',color:'#ffd926',opacity:1,size:4,_open:true}); renderDrules(); saveDrules(); });
 
 /* ── Add-rule picker: browse the area's live ENTITIES + terrain TILE names + monster MODS, filter,
    click to seed a rule (entity → entity rule by category; tile → Tile rule; mod → Monster rule whose
@@ -1612,13 +1931,15 @@ function renderPick(){
 }
 function pickItem(it){
   if(!it) return;
+  const fullMeta=(it.sub||'').replace(/@\d+$/,'');
   let r;
   if(it.kind==='tile')
-    r={enabled:true,name:it.name,categories:['Tile'],match:[lastSeg(it.sub)],shape:'Diamond',color:'#f259f2',opacity:1,size:5,navigable:true,_open:true};
+    r={enabled:true,name:it.name,categories:['Tile'],match:fullMeta?[fullMeta]:[],shape:'Diamond',color:'#f259f2',opacity:1,size:5,navigable:true,_open:true};
   else if(it.kind==='mod')
     r={enabled:true,name:it.name,categories:['Monster'],match:[],mods:[it.modId],shape:'Star',color:'#26d9c0',opacity:1,size:6,_open:true};
   else
-    r={enabled:true,name:it.name,categories:[it.cat],match:[lastSeg(it.sub)],shape:'Star',color:'#ffd926',opacity:1,size:6,_open:true};
+    r={enabled:true,name:it.name,categories:[it.cat],match:fullMeta?[fullMeta]:[],shape:'Star',color:'#ffd926',opacity:1,size:6,_open:true};
+  if($('#drSearch')?.value) $('#drSearch').value='';
   drules.unshift(r); renderDrules(); saveDrules();
   _pickEl.classList.remove('open');
   const first=$('#drList .drrow'); if(first) first.scrollIntoView({block:'center'});
@@ -2050,6 +2371,7 @@ function renderExpeditionControls(){
       saveExpedition();
     });
   }
+  applyCardSearch('expedition');
 }
 function renderExpeditionLive(){
   const d = expData; if(!d) return;
@@ -2120,6 +2442,7 @@ function renderExpeditionLive(){
         +'<div style="opacity:.85;line-height:1.35">'+r.mods.map(m=>'<span style="color:'+(m.startsWith('-')?'#f28b82':'#81c995')+'">'+esc(m)+'</span>').join(' · ')+'</div></div>';
     }).join('');
   } else { rw.hidden = true; }
+  applyCardSearch('expedition');
 }
 function wireExpedition(){
   if(expWired) return; expWired=true;
@@ -2133,7 +2456,998 @@ function wireExpedition(){
   $$('[data-exps]').forEach(el=>el.addEventListener('change',()=>{ if(!expSettings)return; expSettings[el.dataset.exps]=el.value; saveExpedition(); }));
 }
 
-wireSettings(); wireHpBars(); wireMinions(); wireTerrain(); wireGround(); wireHover(); wireStashValue(); wireMono(); wireExchange(); wireExpedition();
+/* ── Automation tab ── */
+let autoCfg=null, autoTel=null, autoWired=false, autoSaveTimer=null;
+let autoBuffInputOpen=false, autoLastBuffListKey='', autoLastHotbarHtml='', autoLastLogHtml='', autoLastProfileSelHtml='';
+
+function autoNewId(){ return Math.random().toString(36).slice(2,10); }
+function autoBadgeClass(st, killed){
+  if(killed || /KILLED/i.test(st)) return 'kill';
+  if(/^armed|^fired/i.test(st)) return 'ok';
+  if(/^paused|^on cooldown|^rule cd|^waiting/i.test(st)) return 'warn';
+  return 'off';
+}
+function ensureAutoShape(cfg){
+  cfg = cfg || {};
+  if(!Array.isArray(cfg.profiles)) cfg.profiles = [];
+  if(!cfg.profiles.length) cfg.profiles.push({id:'default',name:'Default',rules:Array.isArray(cfg.rules)?cfg.rules:[]});
+  if(typeof cfg.activeProfileId !== 'string') cfg.activeProfileId = '';
+  if(!cfg.characterProfiles || typeof cfg.characterProfiles !== 'object') cfg.characterProfiles = {};
+  delete cfg.rules;
+  return cfg;
+}
+function getActiveProfile(){
+  if(!autoCfg || !autoCfg.activeProfileId) return null;
+  return (autoCfg.profiles||[]).find(p=>p.id===autoCfg.activeProfileId) || null;
+}
+function getActiveRules(){
+  const p = getActiveProfile();
+  if(!p) return [];
+  if(!Array.isArray(p.rules)) p.rules = [];
+  return p.rules;
+}
+async function pollAutomation(full){
+  try{
+    const d = await getJSON('/api/automation');
+    const prevId = autoCfg?.activeProfileId;
+    const srvCfg = ensureAutoShape(d.settings);
+    const charSwitched = !full && autoCfg && srvCfg.activeProfileId !== prevId && document.activeElement?.id !== 'autoProfileSel';
+    if(full || !autoCfg || charSwitched) autoCfg = srvCfg;
+    autoTel = d.telemetry || null;
+    renderAutomationLive();
+    if(full || charSwitched) renderAutomationControls();
+  }catch(e){}
+}
+function scheduleAutoSave(immediate){
+  clearTimeout(autoSaveTimer);
+  if(immediate) saveAutomation();
+  else autoSaveTimer = setTimeout(saveAutomation, 200);
+}
+async function saveAutomation(){
+  if(!autoCfg) return;
+  try{
+    const r = await fetch('/api/automation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(autoCfg)});
+    const d = await r.json();
+    if(d.settings?.characterProfiles) autoCfg.characterProfiles = d.settings.characterProfiles;
+    if(d.telemetry) autoTel = d.telemetry;
+    renderAutomationLive();
+    renderAutoProfileBar(false);
+    const m = $('#savedMsgAuto');
+    if(m){ m.classList.add('show'); setTimeout(()=>m.classList.remove('show'), 1200); }
+  }catch(e){}
+}
+function renderAutomationControls(){
+  if(!autoCfg) return;
+  const e=$('#autoEnabled'); if(e) e.checked = !!autoCfg.enabled;
+  const p=$('#autoPausePanels'); if(p) p.checked = autoCfg.pauseWhenPanelsOpen !== false;
+  const t=$('#autoAllowTown'); if(t) t.checked = !!autoCfg.allowInHideoutOrTown;
+  const sp=$('#autoSpacing'); if(sp) sp.value = autoCfg.globalMinSpacingMs ?? 150;
+  renderAutoProfileBar(true);
+  renderAutomationRules();
+}
+function renderAutoProfileBar(syncNameInput){
+  if(!autoCfg) return;
+  const sel = $('#autoProfileSel');
+  const nameIn = $('#autoProfileName');
+  const dupBtn = $('#autoProfileDup');
+  const delBtn = $('#autoProfileDel');
+  const note = $('#autoProfileCharNote');
+  const prof = getActiveProfile();
+
+  if(sel && document.activeElement !== sel){
+    const optsHtml = ['<option value="">— None (paused for this character) —</option>']
+      .concat((autoCfg.profiles||[]).map(p=>{
+        const cnt = (p.rules||[]).length;
+        const s = p.id === autoCfg.activeProfileId ? ' selected' : '';
+        return '<option value="'+esc(p.id)+'"'+s+'>'+esc(p.name)+' ('+cnt+' rule'+(cnt===1?'':'s')+')</option>';
+      })).join('');
+    if(optsHtml !== autoLastProfileSelHtml){
+      autoLastProfileSelHtml = optsHtml;
+      sel.innerHTML = optsHtml;
+    }
+    sel.value = prof ? prof.id : '';
+  }
+  if(nameIn){
+    nameIn.disabled = !prof;
+    if(syncNameInput && document.activeElement !== nameIn) nameIn.value = prof ? prof.name : '';
+    if(!prof) nameIn.value = '';
+  }
+  if(dupBtn) dupBtn.disabled = !prof;
+  if(delBtn) delBtn.disabled = !prof;
+
+  if(note){
+    const ch = autoTel?.characterName || state?.charName || '';
+    if(!ch) note.textContent = '';
+    else if(prof) note.innerHTML = '<span style="color:#66e066">Auto-selected for <b>'+esc(ch)+'</b></span>';
+    else note.innerHTML = '<span style="color:#ffd24d"><b>'+esc(ch)+'</b> has no profile &mdash; paused</span>';
+  }
+}
+function renderAutomationLive(){
+  const tel = autoTel || {};
+  const badge = $('#autoGlobalBadge');
+  if(badge){
+    const st = tel.globalStatus || (autoCfg?.enabled ? 'waiting' : 'OFF');
+    badge.textContent = st;
+    badge.className = 'auto-badge ' + autoBadgeClass(st, tel.killSwitchTripped);
+  }
+  const kb = $('#autoKillBtn');
+  if(kb){
+    kb.textContent = tel.killSwitchTripped ? 'Resume (F8 Killed)' : 'F8 Kill-Switch';
+    kb.style.borderColor = tel.killSwitchTripped ? '#ff6666' : '';
+    kb.style.color = tel.killSwitchTripped ? '#ff6666' : '';
+  }
+
+  // Hotbar strip (diffed to avoid unnecessary DOM rebuilds)
+  const skills = tel.hotbarSkills || [];
+  const hTag = $('#autoHotbarTag');
+  if(hTag) hTag.textContent = tel.inGame ? `· ${skills.length} bound skill(s)` : '· not in game';
+  const strip = $('#autoHotbarStrip');
+  if(strip){
+    let html;
+    if(!tel.inGame){
+      html = '<span style="opacity:.65;font-size:12px">Enter the game to inspect your live hotbar skills.</span>';
+    } else if(!skills.length){
+      html = '<span style="opacity:.65;font-size:12px">No bound hotbar skills detected.</span>';
+    } else {
+      html = skills.map(sk=>{
+        const cdTxt = sk.isOnCooldown ? 'ON CD' : (sk.maxUses>1 ? `Ready (${sk.remainingUses}/${sk.maxUses})` : 'Ready');
+        const cdCls = sk.isOnCooldown ? 'warn' : 'ok';
+        const luTxt = sk.lastUsedSec != null ? ` · ${sk.lastUsedSec.toFixed(1)}s ago` : '';
+        return '<div class="auto-slot">'
+          + '<span class="auto-key">' + esc(sk.keyLabel||'?') + '</span>'
+          + '<div><b>' + esc(sk.displayName||sk.internalName) + '</b>'
+          + '<div style="font-size:11px;color:var(--muted)">' + esc(sk.internalName) + luTxt + '</div></div>'
+          + '<span class="auto-badge ' + cdCls + '">' + cdTxt + '</span>'
+          + '<button class="auto-btn" data-add-skill="' + esc(sk.internalName) + '" data-add-disp="' + esc(sk.displayName) + '">+ Rule</button>'
+          + '</div>';
+      }).join('');
+    }
+    if(html !== autoLastHotbarHtml){
+      autoLastHotbarHtml = html;
+      strip.innerHTML = html;
+      strip.querySelectorAll('[data-add-skill]').forEach(btn=>{
+        btn.onclick = ()=>addRuleForSkill(btn.dataset.addSkill, btn.dataset.addDisp);
+      });
+    }
+  }
+
+  // Session buff history (most recently triggered first):
+  // - Never mutate #autoBuffList while a buff input dropdown is open (repopulates on close).
+  // - Never mutate #autoBuffStrip while the <details> drawer is open (repopulates on close & reopen).
+  const seenBuffs = getOrderedSeenBuffs();
+  const activeCount = (tel.buffs || []).length;
+  const bc = $('#autoBuffCount');
+  if(bc) bc.textContent = `${activeCount} active · ${seenBuffs.length} seen`;
+  syncAutoBuffDatalist(false);
+  const det = $('#autoBuffDetails');
+  if(det && !det.open) renderAutoBuffStrip();
+
+  // Patch live per-rule badges without disturbing focused inputs
+  renderAutoProfileBar(false);
+  const rMap = new Map((tel.rules || []).map(r=>[r.id, r]));
+  $$('[data-rule-card]').forEach(card=>{
+    const id = card.dataset.ruleCard;
+    const rt = rMap.get(id);
+    const sb = card.querySelector('[data-rule-status]');
+    const mb = card.querySelector('[data-rule-meta]');
+    if(sb && rt){
+      sb.textContent = rt.status || '—';
+      sb.className = 'auto-badge ' + autoBadgeClass(rt.status||'', tel.killSwitchTripped);
+    }
+    if(mb && rt){
+      const keyPart = rt.resolvedKey ? `[${rt.resolvedKey}]` : '[no key]';
+      const luPart = rt.lastUsedSec != null ? ` · last used ${rt.lastUsedSec.toFixed(1)}s ago` : '';
+      const cntPart = rt.fireCount > 0 ? ` · fired ×${rt.fireCount}` : '';
+      mb.textContent = `${keyPart}${luPart}${cntPart}`;
+    }
+    card.classList.toggle('paused', !!(rt && !rt.onHotbar));
+  });
+
+  // Recent activity log (diffed)
+  const log = $('#autoFireLog');
+  const fires = tel.recentFires || [];
+  if(log){
+    const logHtml = !fires.length ? 'No automated casts yet.'
+      : '<table style="width:100%;border-collapse:collapse;font-size:12px">'
+        + '<tr style="border-bottom:1px solid var(--border);opacity:.7;text-align:left"><th style="padding:3px 6px">Time</th><th style="padding:3px 6px">Skill / Rule</th><th style="padding:3px 6px">Key</th><th style="padding:3px 6px">Trigger</th></tr>'
+        + fires.map(f=>'<tr style="border-bottom:1px solid rgba(255,255,255,.05)">'
+          + '<td style="padding:3px 6px;font-family:monospace;opacity:.75">'+esc(f.timeUtc)+'</td>'
+          + '<td style="padding:3px 6px"><b>'+esc(f.skillName)+'</b>'+(f.ruleName&&f.ruleName!==f.skillName?' <span style="opacity:.65">('+esc(f.ruleName)+')</span>':'')+'</td>'
+          + '<td style="padding:3px 6px"><span class="auto-key">'+esc(f.key)+'</span></td>'
+          + '<td style="padding:3px 6px;color:#81c995">'+esc(f.reason)+'</td></tr>').join('')
+        + '</table>';
+    if(logHtml !== autoLastLogHtml){ autoLastLogHtml = logHtml; log.innerHTML = logHtml; }
+  }
+}
+
+function getOrderedSeenBuffs(){
+  const sb = autoTel?.seenBuffs;
+  if(Array.isArray(sb) && sb.length) return sb;
+  return (autoTel?.buffs || []).map(b=>({name:b.name, active:true, isInfinite:b.isInfinite, timer:b.timer, charges:b.charges, lastActivatedSecAgo:0}));
+}
+
+function syncAutoBuffDatalist(force){
+  if(!force && (autoBuffInputOpen || document.activeElement?.getAttribute?.('list') === 'autoBuffList')) return;
+  const dl = $('#autoBuffList');
+  if(!dl) return;
+  const list = getOrderedSeenBuffs();
+  const key = list.map(b=>b.name).join('\n');
+  if(!force && key === autoLastBuffListKey) return;
+  autoLastBuffListKey = key;
+  dl.innerHTML = list.map(b=>'<option value="'+esc(b.name)+'"></option>').join('');
+}
+
+function renderAutoBuffStrip(){
+  const bs = $('#autoBuffStrip');
+  if(!bs) return;
+  const list = getOrderedSeenBuffs();
+  if(!list.length){
+    bs.innerHTML = '<span style="opacity:.6;font-size:11px">No buffs seen yet this session.</span>';
+    return;
+  }
+  bs.innerHTML = list.map(b=>{
+    const meta = b.active
+      ? (b.isInfinite ? 'active · perm' : `active · ${b.timer.toFixed(1)}s`) + (b.charges > 1 ? ` ×${b.charges}` : '')
+      : `seen ${Math.round(b.lastActivatedSecAgo)}s ago`;
+    const style = b.active ? 'border-color:rgba(102,224,102,.4)' : 'opacity:.68';
+    return '<span class="auto-buff" style="'+style+'" data-copy-buff="'+esc(b.name)+'" title="Click to copy buff name">'+esc(b.name)+' <span style="opacity:.65">('+meta+')</span></span>';
+  }).join('');
+  bs.querySelectorAll('[data-copy-buff]').forEach(el=>{
+    el.onclick = ()=>{ navigator.clipboard?.writeText(el.dataset.copyBuff).catch(()=>{}); el.style.borderColor='#66e066'; setTimeout(()=>el.style.borderColor='',600); };
+  });
+}
+
+function buildSkillOptionsHtml(curInternal, curDisplay){
+  const hotbar = autoTel?.hotbarSkills || [];
+  const seen = autoTel?.seenSkills || [];
+  const curLow = (curInternal || '').toLowerCase();
+  const inBar = hotbar.some(s=>s.internalName.toLowerCase()===curLow);
+  const inSeen = seen.some(s=>s.internalName.toLowerCase()===curLow);
+  const opts = [];
+  if(!curInternal) opts.push('<option value="">— Select hotbar skill —</option>');
+  if(curInternal && !inBar && !inSeen)
+    opts.push('<option value="'+esc(curInternal)+'" data-disp="'+esc(curDisplay||curInternal)+'" selected>'+esc(curDisplay||curInternal)+' (off bar — paused)</option>');
+  // Hotbar skills sorted most-recently-used first (tie-broken by slot order)
+  const sortedBar = [...hotbar].sort((a,b)=>{
+    const au = a.lastUsedSec != null ? a.lastUsedSec : 1e9;
+    const bu = b.lastUsedSec != null ? b.lastUsedSec : 1e9;
+    return au !== bu ? au - bu : a.slotIndex - b.slotIndex;
+  });
+  if(sortedBar.length){
+    opts.push('<optgroup label="On Hotbar">' + sortedBar.map(s=>{
+      const sel = s.internalName.toLowerCase()===curLow ? ' selected' : '';
+      return '<option value="'+esc(s.internalName)+'" data-disp="'+esc(s.displayName)+'"'+sel+'>['+esc(s.keyLabel)+'] '+esc(s.displayName)+'</option>';
+    }).join('') + '</optgroup>');
+  }
+  const offBarSeen = seen.filter(s=>!s.onHotbar);
+  if(offBarSeen.length){
+    opts.push('<optgroup label="Seen Earlier This Session (off bar)">' + offBarSeen.map(s=>{
+      const sel = s.internalName.toLowerCase()===curLow ? ' selected' : '';
+      return '<option value="'+esc(s.internalName)+'" data-disp="'+esc(s.displayName)+'"'+sel+'>'+esc(s.displayName)+' (off bar)</option>';
+    }).join('') + '</optgroup>');
+  }
+  return opts.join('');
+}
+
+function addRuleForSkill(internalName, displayName, presetConds){
+  autoCfg = ensureAutoShape(autoCfg);
+  let prof = getActiveProfile();
+  if(!prof){
+    const ch = autoTel?.characterName || state?.charName || '';
+    const pname = ch || ('Profile ' + ((autoCfg.profiles||[]).length + 1));
+    prof = { id: autoNewId(), name: pname, rules: [] };
+    autoCfg.profiles.push(prof);
+    autoCfg.activeProfileId = prof.id;
+    renderAutoProfileBar(true);
+  }
+  const defConds = presetConds || (
+    /convalescence/i.test(internalName||'')
+      ? [{type:'EsPct',op:'<',value:50,text:'',rarity:'Unique',range:60,minCount:1,targetableOnly:true}]
+      : [{type:'NearbyEnemies',op:'>=',value:1,text:'',rarity:'Rare+',range:65,minCount:1,targetableOnly:true},
+         {type:'TimeSinceUsedSec',op:'>=',value:6,text:'',rarity:'Any',range:60,minCount:1,targetableOnly:true}]
+  );
+  prof.rules.push({
+    id: autoNewId(),
+    name: displayName || internalName || 'New Rule',
+    enabled: true,
+    skillInternalName: internalName || '',
+    skillDisplayName: displayName || internalName || '',
+    keyOverride: '',
+    cooldownMs: 1000,
+    matchMode: 'All',
+    requireCanBeUsed: true,
+    conditions: defConds
+  });
+  renderAutoProfileBar(false);
+  renderAutomationRules();
+  saveAutomation();
+}
+
+function renderAutomationRules(){
+  const host = $('#autoRulesList');
+  if(!host || !autoCfg) return;
+  const prof = getActiveProfile();
+  if(!prof){
+    const ch = autoTel?.characterName || state?.charName || '';
+    const who = ch ? '<b>'+esc(ch)+'</b>' : 'this character';
+    host.innerHTML = '<div style="padding:14px;opacity:.8;font-size:12px">No profile selected for '+who+'. Pick an existing profile above or click <b>+ New</b> (or <b>+ Rule</b> on any hotbar skill) to assign one &mdash; automation stays paused until a profile is selected.</div>';
+    return;
+  }
+  const rules = getActiveRules();
+  const rMap = new Map((autoTel?.rules || []).map(r=>[r.id, r]));
+
+  if(!rules.length){
+    host.innerHTML = '<div style="padding:14px;opacity:.7;font-size:12px">No rules in <b>'+esc(prof.name)+'</b> yet. Click <b>+ Rule</b> on any hotbar skill above, or use a preset button.</div>';
+    return;
+  }
+
+  host.innerHTML = rules.map((r, ri)=>{
+    const rt = rMap.get(r.id);
+    const st = rt?.status || (r.enabled ? 'armed' : 'disabled');
+    const stCls = autoBadgeClass(st, autoTel?.killSwitchTripped);
+    const optsHtml = buildSkillOptionsHtml(r.skillInternalName, r.skillDisplayName);
+
+    const condHtml = (r.conditions||[]).map((c, ci)=>renderAutoCondRow(ri, ci, c)).join('');
+    return '<div class="auto-rule'+(rt && !rt.onHotbar ? ' paused' : '')+'" data-rule-card="'+esc(r.id)+'" data-ri="'+ri+'">'
+      + '<div class="auto-rule-hdr">'
+        + '<input type="checkbox" data-rf="enabled"'+(r.enabled?' checked':'')+' title="Enable rule">'
+        + '<select data-rf="skill" style="min-width:190px">'+optsHtml+'</select>'
+        + '<input type="text" data-rf="name" value="'+esc(r.name||'')+'" placeholder="Rule label" style="width:140px">'
+        + '<span class="auto-badge '+stCls+'" data-rule-status>'+esc(st)+'</span>'
+        + '<span style="font-size:11px;color:var(--muted)" data-rule-meta></span>'
+        + '<span style="margin-left:auto;display:flex;gap:4px">'
+          + '<button class="auto-btn" data-ra="up" title="Move up">&#9650;</button>'
+          + '<button class="auto-btn" data-ra="down" title="Move down">&#9660;</button>'
+          + '<button class="auto-btn danger" data-ra="del" title="Delete rule">Delete</button>'
+        + '</span>'
+      + '</div>'
+      + '<div class="auto-rule-sub">'
+        + '<label>Match <select data-rf="matchMode">'
+          + '<option value="All"'+(r.matchMode!=='Any'?' selected':'')+'>ALL conditions (AND)</option>'
+          + '<option value="Any"'+(r.matchMode==='Any'?' selected':'')+'>ANY condition (OR)</option>'
+        + '</select></label>'
+        + '<label>Rule CD (ms) <input type="number" min="100" max="600000" step="100" data-rf="cooldownMs" value="'+(r.cooldownMs??1000)+'" style="width:78px"></label>'
+        + '<label>Key override <input type="text" data-rf="keyOverride" value="'+esc(r.keyOverride||'')+'" placeholder="Auto (hotbar)" style="width:98px" title="Leave blank to automatically use the skill\'s live hotbar keybind"></label>'
+        + '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" data-rf="requireCanBeUsed"'+(r.requireCanBeUsed!==false?' checked':'')+'> Require skill off cooldown</label>'
+      + '</div>'
+      + '<div class="auto-conds">'+condHtml+'</div>'
+      + '<button class="auto-btn" data-ra="addCond">+ Add Condition</button>'
+      + '</div>';
+  }).join('');
+
+  // Bind rule & condition handlers (always resolve rule/cond fresh from active profile on event)
+  host.querySelectorAll('[data-rule-card]').forEach(card=>{
+    const ri = parseInt(card.dataset.ri, 10);
+
+    card.querySelectorAll('[data-rf]').forEach(el=>{
+      const f = el.dataset.rf;
+      const ev = (el.type==='text'||el.type==='number') ? 'input' : 'change';
+      el.addEventListener(ev, ()=>{
+        const rule = getActiveRules()[ri];
+        if(!rule) return;
+        if(f==='enabled') rule.enabled = el.checked;
+        else if(f==='requireCanBeUsed') rule.requireCanBeUsed = el.checked;
+        else if(f==='name') rule.name = el.value;
+        else if(f==='keyOverride') rule.keyOverride = el.value;
+        else if(f==='cooldownMs') rule.cooldownMs = parseInt(el.value,10) || 1000;
+        else if(f==='matchMode') rule.matchMode = el.value;
+        else if(f==='skill'){
+          rule.skillInternalName = el.value;
+          const opt = el.options[el.selectedIndex];
+          rule.skillDisplayName = opt?.dataset?.disp || el.value;
+          if(!rule.name || rule.name==='New Rule') rule.name = rule.skillDisplayName;
+        }
+        scheduleAutoSave(ev==='change');
+      });
+    });
+
+    card.querySelectorAll('[data-ra]').forEach(btn=>{
+      btn.onclick = ()=>{
+        const list = getActiveRules();
+        const rule = list[ri];
+        if(!rule) return;
+        const a = btn.dataset.ra;
+        if(a==='del'){ list.splice(ri,1); renderAutoProfileBar(false); renderAutomationRules(); saveAutomation(); }
+        else if(a==='up' && ri>0){ const x=list[ri]; list[ri]=list[ri-1]; list[ri-1]=x; renderAutomationRules(); saveAutomation(); }
+        else if(a==='down' && ri<list.length-1){ const x=list[ri]; list[ri]=list[ri+1]; list[ri+1]=x; renderAutomationRules(); saveAutomation(); }
+        else if(a==='addCond'){
+          if(!Array.isArray(rule.conditions)) rule.conditions = [];
+          rule.conditions.push({type:'EsPct',op:'<',value:50,text:'',rarity:'Unique',range:60,minCount:1,targetableOnly:true});
+          renderAutomationRules(); saveAutomation();
+        }
+      };
+    });
+
+    card.querySelectorAll('[data-ci]').forEach(row=>{
+      const ci = parseInt(row.dataset.ci, 10);
+      row.querySelectorAll('[data-cf]').forEach(el=>{
+        const f = el.dataset.cf;
+        const ev = (el.type==='text'||el.type==='number') ? 'input' : 'change';
+        el.addEventListener(ev, ()=>{
+          const cond = getActiveRules()[ri]?.conditions?.[ci];
+          if(!cond) return;
+          if(f==='type'){
+            cond.type = el.value;
+            if(cond.type==='TimeSinceUsedSec'){ cond.op='>='; if(!cond.value) cond.value=5; }
+            else if(cond.type==='SkillCanBeUsed'){ cond.op='=='; cond.value=1; }
+            else if(cond.type==='LifePct'||cond.type==='EsPct'||cond.type==='ManaPct'){ cond.op='<'; if(cond.value<=0||cond.value>100) cond.value=50; }
+            else if(cond.type==='HasBuff'){ cond.value=0; }
+            renderAutomationRules(); saveAutomation(); return;
+          }
+          if(f==='op') cond.op = el.value;
+          else if(f==='value') cond.value = parseFloat(el.value) || 0;
+          else if(f==='text') cond.text = el.value;
+          else if(f==='rarity') cond.rarity = el.value;
+          else if(f==='range') cond.range = parseFloat(el.value) || 60;
+          else if(f==='minCount') cond.minCount = parseInt(el.value,10) || 1;
+          else if(f==='targetableOnly') cond.targetableOnly = el.checked;
+          scheduleAutoSave(ev==='change');
+        });
+      });
+      row.querySelector('[data-cdel]')?.addEventListener('click', ()=>{
+        const rule = getActiveRules()[ri];
+        if(!rule || !Array.isArray(rule.conditions)) return;
+        rule.conditions.splice(ci, 1);
+        renderAutomationRules(); saveAutomation();
+      });
+    });
+  });
+
+  renderAutomationLive();
+}
+
+function renderAutoCondRow(ri, ci, c){
+  const types = [
+    ['EsPct','Energy Shield %'],
+    ['LifePct','Life %'],
+    ['ManaPct','Mana %'],
+    ['TimeSinceUsedSec','Time Since Used (sec)'],
+    ['NearbyEnemies','Nearby Enemies'],
+    ['MissingBuff','Missing Player Buff'],
+    ['HasBuff','Has Player Buff'],
+    ['SkillCanBeUsed','Skill Can Be Used']
+  ];
+  const typeSel = '<select data-cf="type">' + types.map(([k,l])=>'<option value="'+k+'"'+(c.type===k?' selected':'')+'>'+l+'</option>').join('') + '</select>';
+  const opSel = (ops)=>'<select data-cf="op">' + ops.map(o=>'<option value="'+o+'"'+(c.op===o?' selected':'')+'>'+o+'</option>').join('') + '</select>';
+
+  let body = '';
+  if(c.type==='EsPct' || c.type==='LifePct' || c.type==='ManaPct'){
+    body = opSel(['<','<=','>','>=']) + ' <input type="number" min="0" max="100" step="1" data-cf="value" value="'+(c.value??50)+'" style="width:66px"> %';
+  } else if(c.type==='TimeSinceUsedSec'){
+    body = opSel(['>=','>','<=','<']) + ' <input type="number" min="0" max="600" step="0.5" data-cf="value" value="'+(c.value??5)+'" style="width:68px"> sec';
+  } else if(c.type==='SkillCanBeUsed'){
+    body = '<select data-cf="value"><option value="1"'+(c.value>=0.5?' selected':'')+'>Ready (off cooldown)</option><option value="0"'+(c.value<0.5?' selected':'')+'>On cooldown</option></select>';
+  } else if(c.type==='NearbyEnemies'){
+    const rarities = ['Any','Magic+','Rare+','Unique'];
+    body = 'Rarity <select data-cf="rarity">' + rarities.map(x=>'<option value="'+x+'"'+(c.rarity===x?' selected':'')+'>'+x+'</option>').join('') + '</select>'
+      + ' Count &ge; <input type="number" min="1" max="50" data-cf="minCount" value="'+(c.minCount??1)+'" style="width:54px">'
+      + ' Range &le; <input type="number" min="5" max="250" step="5" data-cf="range" value="'+(c.range??60)+'" style="width:64px">g'
+      + ' <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" data-cf="targetableOnly"'+(c.targetableOnly!==false?' checked':'')+'> Targetable only</label>';
+  } else if(c.type==='MissingBuff'){
+    body = 'Buff <input type="text" list="autoBuffList" data-cf="text" value="'+esc(c.text||'')+'" placeholder="buff internal name" style="width:200px">';
+  } else if(c.type==='HasBuff'){
+    body = 'Buff <input type="text" list="autoBuffList" data-cf="text" value="'+esc(c.text||'')+'" placeholder="buff internal name" style="width:190px">'
+      + ' Remaining &le; <input type="number" min="0" max="300" step="0.5" data-cf="value" value="'+(c.value??0)+'" style="width:62px" title="0 = any active duration; >0 = refresh when remaining seconds <= N"> s <span style="opacity:.6">(0 = any)</span>';
+  }
+  return '<div class="auto-cond" data-ci="'+ci+'">'
+    + typeSel + body
+    + '<button class="auto-btn danger" data-cdel style="margin-left:auto" title="Remove condition">&times;</button>'
+    + '</div>';
+}
+
+function wireAutomation(){
+  if(autoWired) return; autoWired=true;
+  // Freeze #autoBuffList while any buff autocomplete input is open; repopulate on close!
+  const rulesHost = $('#autoRulesList');
+  if(rulesHost){
+    rulesHost.addEventListener('focusin', e=>{
+      if(e.target?.getAttribute?.('list') === 'autoBuffList') autoBuffInputOpen = true;
+    });
+    rulesHost.addEventListener('focusout', e=>{
+      if(e.target?.getAttribute?.('list') === 'autoBuffList'){
+        autoBuffInputOpen = false;
+        syncAutoBuffDatalist(true);
+      }
+      if(e.target?.dataset?.rf === 'skill'){
+        const card = e.target.closest('[data-rule-card]');
+        const ri = card ? parseInt(card.dataset.ri, 10) : -1;
+        const rule = ri >= 0 ? getActiveRules()[ri] : null;
+        if(rule) e.target.innerHTML = buildSkillOptionsHtml(rule.skillInternalName, rule.skillDisplayName);
+      }
+    });
+  }
+  // Profile controls
+  $('#autoProfileSel')?.addEventListener('change', e=>{
+    if(!autoCfg) return;
+    autoCfg.activeProfileId = e.target.value || '';
+    renderAutoProfileBar(true);
+    renderAutomationRules();
+    saveAutomation();
+  });
+  $('#autoProfileName')?.addEventListener('input', e=>{
+    const prof = getActiveProfile();
+    if(!prof) return;
+    prof.name = e.target.value;
+    renderAutoProfileBar(false);
+    scheduleAutoSave(false);
+  });
+  $('#autoProfileName')?.addEventListener('blur', ()=>{
+    const prof = getActiveProfile();
+    if(!prof) return;
+    if(!prof.name || !prof.name.trim()) prof.name = 'Unnamed Profile';
+    renderAutoProfileBar(true);
+    saveAutomation();
+  });
+  $('#autoProfileNew')?.addEventListener('click', ()=>{
+    autoCfg = ensureAutoShape(autoCfg);
+    const ch = autoTel?.characterName || state?.charName || '';
+    const existing = new Set((autoCfg.profiles||[]).map(p=>p.name.toLowerCase()));
+    let base = ch && !existing.has(ch.toLowerCase()) ? ch : ('Profile ' + (autoCfg.profiles.length + 1));
+    let n = base, k = 2;
+    while(existing.has(n.toLowerCase())) n = base + ' ' + (k++);
+    const p = { id: autoNewId(), name: n, rules: [] };
+    autoCfg.profiles.push(p);
+    autoCfg.activeProfileId = p.id;
+    renderAutoProfileBar(true);
+    renderAutomationRules();
+    saveAutomation();
+    $('#autoProfileName')?.focus();
+    $('#autoProfileName')?.select();
+  });
+  $('#autoProfileDup')?.addEventListener('click', ()=>{
+    const src = getActiveProfile();
+    if(!src) return;
+    const clonedRules = (src.rules || []).map(r => ({
+      ...r,
+      id: autoNewId(),
+      conditions: (r.conditions || []).map(c => ({...c}))
+    }));
+    const p = { id: autoNewId(), name: src.name + ' (Copy)', rules: clonedRules };
+    autoCfg.profiles.push(p);
+    autoCfg.activeProfileId = p.id;
+    renderAutoProfileBar(true);
+    renderAutomationRules();
+    saveAutomation();
+    $('#autoProfileName')?.focus();
+    $('#autoProfileName')?.select();
+  });
+  $('#autoProfileDel')?.addEventListener('click', ()=>{
+    const prof = getActiveProfile();
+    if(!prof) return;
+    if((prof.rules||[]).length > 0 && !confirm(`Delete profile "${prof.name}" (${prof.rules.length} rule(s))?`)) return;
+    autoCfg.profiles = (autoCfg.profiles||[]).filter(p=>p.id!==prof.id);
+    if(!autoCfg.profiles.length) autoCfg.profiles.push({id:'default',name:'Default',rules:[]});
+    autoCfg.activeProfileId = '';
+    renderAutoProfileBar(true);
+    renderAutomationRules();
+    saveAutomation();
+  });
+  // Repopulate the collapsible Session Buffs drawer only when opened (stays frozen while open)
+  $('#autoBuffDetails')?.addEventListener('toggle', e=>{
+    if(e.target.open) renderAutoBuffStrip();
+  });
+  $('#autoEnabled')?.addEventListener('change', e=>{ if(!autoCfg)return; autoCfg.enabled=e.target.checked; saveAutomation(); });
+  $('#autoPausePanels')?.addEventListener('change', e=>{ if(!autoCfg)return; autoCfg.pauseWhenPanelsOpen=e.target.checked; saveAutomation(); });
+  $('#autoAllowTown')?.addEventListener('change', e=>{ if(!autoCfg)return; autoCfg.allowInHideoutOrTown=e.target.checked; saveAutomation(); });
+  $('#autoSpacing')?.addEventListener('input', e=>{ if(!autoCfg)return; autoCfg.globalMinSpacingMs=parseInt(e.target.value,10)||150; scheduleAutoSave(false); });
+  $('#autoKillBtn')?.addEventListener('click', async ()=>{
+    try{ await fetch('/api/automation/killswitch',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}); pollAutomation(false); }catch(e){}
+  });
+  $('#autoAddRule')?.addEventListener('click', ()=>{
+    const first = (autoTel?.hotbarSkills||[])[0];
+    addRuleForSkill(first?.internalName||'', first?.displayName||'');
+  });
+  $('#autoPresetEs')?.addEventListener('click', ()=>{
+    const sk = (autoTel?.hotbarSkills||[]).find(s=>/convalescence/i.test(s.internalName)) || (autoTel?.hotbarSkills||[])[0];
+    addRuleForSkill(sk?.internalName||'', sk?.displayName||'ES Emergency', [
+      {type:'EsPct',op:'<',value:50,text:'',rarity:'Unique',range:60,minCount:1,targetableOnly:true}
+    ]);
+  });
+  $('#autoPresetUnique')?.addEventListener('click', ()=>{
+    const sk = (autoTel?.hotbarSkills||[]).find(s=>/vulnerability|curse|offering/i.test(s.internalName)) || (autoTel?.hotbarSkills||[])[0];
+    addRuleForSkill(sk?.internalName||'', sk?.displayName||'Unique Nearby', [
+      {type:'NearbyEnemies',op:'>=',value:1,text:'',rarity:'Unique',range:70,minCount:1,targetableOnly:true},
+      {type:'TimeSinceUsedSec',op:'>=',value:8,text:'',rarity:'Any',range:60,minCount:1,targetableOnly:true}
+    ]);
+  });
+  $('#autoPresetBuff')?.addEventListener('click', ()=>{
+    const sk = (autoTel?.hotbarSkills||[])[0];
+    addRuleForSkill(sk?.internalName||'', sk?.displayName||'Keep Buff Up', [
+      {type:'MissingBuff',op:'==',value:0,text:'',rarity:'Any',range:60,minCount:1,targetableOnly:true},
+      {type:'TimeSinceUsedSec',op:'>=',value:4,text:'',rarity:'Any',range:60,minCount:1,targetableOnly:true}
+    ]);
+  });
+}
+
+/* ── Voidtools Everything-style Instant Search Engine ───────────────────────────
+   Syntax:
+     space         AND  (fire resist)
+     |             OR   (fire | cold, higher precedence than space — matches Everything default)
+     !             NOT  (!hide, !"hp bar", !<a | b>)
+     "..."         exact phrase with spaces
+     *  ?          wildcards (* = any chars, ? = single char)
+     <...> / (...) grouping (<minion bar> | <char stats>)
+     Modifiers (chainable, e.g. case:ww:ES):
+       case: / cs:           case-sensitive
+       nocase:               case-insensitive
+       ww: / wholeword:      whole word match
+       exact:                exact match (whole text or single line)
+       startwith:            starts with term
+       endwith:              ends with term
+       regex: / re:          regular expression (gracefully ignores invalid partial regex)
+   ─────────────────────────────────────────────────────────────────────────────── */
+function tokenizeEverything(raw){
+  const toks=[], n=raw.length;
+  let i=0;
+  while(i<n){
+    const c=raw[i];
+    if(/\s/.test(c)){ i++; continue; }
+    if(c==='|'){ toks.push({t:'OR'}); i++; continue; }
+    if(c==='<'||c==='('){ toks.push({t:'LP'}); i++; continue; }
+    if(c==='>'||c===')'){ toks.push({t:'RP'}); i++; continue; }
+    if(c==='!'){ toks.push({t:'NOT'}); i++; continue; }
+    if(c==='"'){
+      i++; let v='';
+      while(i<n && raw[i]!=='"'){
+        if(raw[i]==='\\' && i+1<n && raw[i+1]==='"'){ v+='"'; i+=2; }
+        else v+=raw[i++];
+      }
+      if(i<n && raw[i]==='"') i++;
+      toks.push({t:'TERM', v, quoted:true});
+      continue;
+    }
+    // Word token; supports modifier:"quoted phrase" (e.g. case:"HP Bar" or ww:"fire resist")
+    let v='';
+    while(i<n && !/[\s|<>()]/.test(raw[i])){
+      if(raw[i]===':' && i+1<n && raw[i+1]==='"'){
+        v+=':'; i+=2;
+        while(i<n && raw[i]!=='"'){
+          if(raw[i]==='\\' && i+1<n && raw[i+1]==='"'){ v+='"'; i+=2; }
+          else v+=raw[i++];
+        }
+        if(i<n && raw[i]==='"') i++;
+        break;
+      }
+      v+=raw[i++];
+    }
+    if(v.length) toks.push({t:'TERM', v, quoted:false});
+  }
+  return toks;
+}
+
+function escapeRe(s){ return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }
+
+function compileEverythingTerm(tok){
+  let val=tok.v;
+  let cs=false, ww=false, exact=false, sw=false, ew=false, isRe=false;
+  if(!tok.quoted){
+    for(;;){
+      const m=/^(case|cs|nocase|ww|wholeword|wfn|exact|startwith|startswith|endwith|endswith|regex|re):(.*)$/i.exec(val);
+      if(!m) break;
+      const k=m[1].toLowerCase();
+      val=m[2];
+      if(k==='case'||k==='cs') cs=true;
+      else if(k==='nocase') cs=false;
+      else if(k==='ww'||k==='wholeword'||k==='wfn') ww=true;
+      else if(k==='exact') exact=true;
+      else if(k==='startwith'||k==='startswith') sw=true;
+      else if(k==='endwith'||k==='endswith') ew=true;
+      else if(k==='regex'||k==='re'){ isRe=true; break; } // rest of token is raw regex
+    }
+  }
+  if(!val) return ()=>true; // trailing bare modifier while typing (e.g. "ww:")
+  const flags=cs?'':'i';
+  if(isRe){
+    try{ const re=new RegExp(val, flags); return s=>re.test(s); }
+    catch{ return ()=>false; }
+  }
+  if(exact){
+    const target=cs?val.trim():val.trim().toLowerCase();
+    return s=>{
+      const lines=s.split('\n');
+      for(let j=0;j<lines.length;j++){
+        const ln=lines[j].trim();
+        if((cs?ln:ln.toLowerCase())===target) return true;
+      }
+      return (cs?s.trim():s.trim().toLowerCase())===target;
+    };
+  }
+  const hasWild=!tok.quoted && (val.includes('*')||val.includes('?'));
+  if(hasWild||ww||sw||ew){
+    let pat='';
+    for(let j=0;j<val.length;j++){
+      const ch=val[j];
+      if(hasWild && ch==='*') pat+='.*';
+      else if(hasWild && ch==='?') pat+='.';
+      else pat+=escapeRe(ch);
+    }
+    if(ww) pat='(?<![A-Za-z0-9_])'+pat+'(?![A-Za-z0-9_])';
+    if(sw) pat='(?:^|\\n)\\s*'+pat;
+    if(ew) pat=pat+'\\s*(?=$|\\n)';
+    try{ const re=new RegExp(pat, flags); return s=>re.test(s); }
+    catch{ return ()=>false; }
+  }
+  if(cs) return s=>s.includes(val);
+  const lo=val.toLowerCase();
+  return s=>s.toLowerCase().includes(lo);
+}
+
+function compileEverythingQuery(raw){
+  const q=(raw||'').trim();
+  if(!q) return null;
+  const toks=tokenizeEverything(q);
+  if(!toks.length) return null;
+  let pos=0;
+  const peek=()=>toks[pos];
+  const parseAnd=()=>{
+    const items=[];
+    while(pos<toks.length && peek().t!=='RP'){
+      if(peek().t==='OR'){ pos++; continue; } // ignore stray leading OR
+      const node=parseOr();
+      if(node) items.push(node);
+    }
+    if(!items.length) return null;
+    if(items.length===1) return items[0];
+    return s=>{ for(let i=0;i<items.length;i++) if(!items[i](s)) return false; return true; };
+  };
+  const parseOr=()=>{
+    const left=parseUnary();
+    if(!left) return null;
+    const alts=[left];
+    while(pos<toks.length && peek().t==='OR'){
+      pos++;
+      if(pos>=toks.length || peek().t==='RP' || peek().t==='OR') break; // trailing "|" while typing
+      const rhs=parseUnary();
+      if(rhs) alts.push(rhs);
+    }
+    if(alts.length===1) return alts[0];
+    return s=>{ for(let i=0;i<alts.length;i++) if(alts[i](s)) return true; return false; };
+  };
+  const parseUnary=()=>{
+    if(pos>=toks.length) return null;
+    if(peek().t==='NOT'){
+      pos++;
+      if(pos>=toks.length || peek().t==='RP' || peek().t==='OR') return null; // lone "!" while typing
+      const inner=parseUnary();
+      return inner ? (s=>!inner(s)) : null;
+    }
+    return parsePrimary();
+  };
+  const parsePrimary=()=>{
+    if(pos>=toks.length) return null;
+    const tk=peek();
+    if(tk.t==='LP'){
+      pos++;
+      const inner=parseAnd();
+      if(pos<toks.length && peek().t==='RP') pos++;
+      return inner;
+    }
+    if(tk.t==='TERM'){ pos++; return compileEverythingTerm(tk); }
+    pos++;
+    return null;
+  };
+  return parseAnd();
+}
+
+function qElemText(el){
+  if(!el) return '';
+  const parts=[el.textContent||''];
+  el.querySelectorAll('input[type="text"],input[type="search"],textarea').forEach(inp=>{
+    if(inp.value) parts.push(inp.value);
+  });
+  return parts.join('\n');
+}
+
+function qUpdateBar(barKey, query, matched, total, emptyId){
+  const bar=$(`[data-qbar="${barKey}"]`); if(!bar) return;
+  const active=!!(query && query.trim());
+  const clr=bar.querySelector('[data-qclr]');
+  const cnt=bar.querySelector('[data-qcnt]');
+  if(clr) clr.hidden=!active;
+  if(cnt){
+    cnt.hidden=!active;
+    cnt.textContent=matched+' / '+total;
+    cnt.classList.toggle('zero', active && matched===0);
+  }
+  const emp=emptyId ? $('#'+emptyId) : null;
+  if(emp) emp.hidden=!(active && matched===0);
+}
+
+function drSearchText(r){
+  const parts=[
+    r.name||'',
+    r.label||'',
+    (r.categories&&r.categories.length)?r.categories.join(' '):'any type',
+    (r.match||[]).join('\n'),
+    (r.mods||[]).join('\n'),
+    (r.mods&&r.mods.length)?modRuleSummary(r.mods):'',
+    r.rarity||'', r.reaction||'', r.life||'', r.chest||'', r.poi||'', r.encounter||'',
+    r.shape||'', r.color||'',
+    r.hide?'hide hidden':'show visible',
+    r.navigable?'path auto-path navigable':'',
+    r.enabled?'enabled on':'disabled off'
+  ];
+  return parts.filter(Boolean).join('\n');
+}
+
+function applyDrSearch(){
+  const inp=$('#drSearch'); if(!inp) return;
+  const q=inp.value||'';
+  const fn=compileEverythingQuery(q);
+  const rows=$$('#drList .drrow');
+  let matched=0;
+  rows.forEach(row=>{
+    const i=+row.dataset.i, r=drules[i];
+    const ok=!fn || (r ? fn(drSearchText(r)) : fn(row.textContent||''));
+    row.classList.toggle('q-hide', !ok);
+    if(ok) matched++;
+  });
+  qUpdateBar('drules', q, matched, rows.length, 'drEmpty');
+}
+
+const Q_VIEW_CFG={
+  settings:   { input:'#setSearch', empty:'setEmpty' },
+  value:      { input:'#valSearch', empty:'valEmpty' },
+  expedition: { input:'#expSearch', empty:'expEmpty' }
+};
+
+function applyCardSearch(viewName){
+  const cfg=Q_VIEW_CFG[viewName]; if(!cfg) return;
+  const inp=$(cfg.input); if(!inp) return;
+  const sec=$(`section[data-view="${viewName}"]`); if(!sec) return;
+  const q=inp.value||'';
+  const fn=compileEverythingQuery(q);
+  const cards=$$(`section[data-view="${viewName}"] > .panel-grid > .card`);
+
+  if(!fn){
+    cards.forEach(card=>{
+      card.classList.remove('q-hide');
+      card.querySelectorAll('.q-hide').forEach(el=>el.classList.remove('q-hide'));
+    });
+    qUpdateBar(viewName, '', 0, 0, cfg.empty);
+    return;
+  }
+
+  let totalItems=0, matchedItems=0;
+  cards.forEach(card=>{
+    const h3=card.querySelector(':scope > h3');
+    const title=(h3?.textContent||'').trim();
+    let cardMatched=0;
+
+    // 1. Direct .row entries (settings toggles, weights, hints)
+    card.querySelectorAll(':scope > .row').forEach(row=>{
+      totalItems++;
+      const ok=fn(title+'\n'+qElemText(row));
+      row.classList.toggle('q-hide', !ok);
+      if(ok){ cardMatched++; matchedItems++; }
+    });
+
+    // 2. .hpshared compact label rows (filter individual <label> controls)
+    card.querySelectorAll(':scope > .hpshared').forEach(grp=>{
+      const labels=[...grp.querySelectorAll(':scope > label')];
+      let grpMatched=0;
+      labels.forEach(lbl=>{
+        totalItems++;
+        const ok=fn(title+'\n'+qElemText(lbl));
+        lbl.classList.toggle('q-hide', !ok);
+        if(ok){ grpMatched++; cardMatched++; matchedItems++; }
+      });
+      grp.classList.toggle('q-hide', grpMatched===0);
+    });
+
+    // 3. .hpgrid 5-column rarity table (headers [0..4] + 5-cell rarity rows)
+    card.querySelectorAll(':scope > .hpgrid').forEach(grid=>{
+      const kids=[...grid.children];
+      let gridMatched=0;
+      for(let k=5; k+4<kids.length; k+=5){
+        totalItems++;
+        const rar=(kids[k+1]?.textContent||'').trim();
+        const ok=fn(title+'\n'+rar+'\nOn Rarity Width Border Thick');
+        for(let c=0;c<5;c++) kids[k+c].classList.toggle('q-hide', !ok);
+        if(ok){ gridMatched++; cardMatched++; matchedItems++; }
+      }
+      grid.classList.toggle('q-hide', gridMatched===0);
+    });
+
+    // 4. Ground Loot category chips (#giCats)
+    const giCats=card.querySelector('#giCats');
+    if(giCats){
+      let chipMatched=0;
+      giCats.querySelectorAll('.chip').forEach(ch=>{
+        totalItems++;
+        const ok=fn(title+'\n'+(ch.textContent||'')+' '+(ch.dataset.gicat||''));
+        ch.classList.toggle('q-hide', !ok);
+        if(ok){ chipMatched++; cardMatched++; matchedItems++; }
+      });
+      giCats.classList.toggle('q-hide', chipMatched===0);
+    }
+
+    // 5. Vendor & stash highlight rules (#ihRules .mechrow)
+    const ihRules=card.querySelector('#ihRules');
+    if(ihRules){
+      ihRules.querySelectorAll(':scope > .mechrow').forEach(mr=>{
+        totalItems++;
+        const ok=fn(title+'\n'+qElemText(mr));
+        mr.classList.toggle('q-hide', !ok);
+        if(ok){ cardMatched++; matchedItems++; }
+      });
+    }
+
+    // 6. Expedition Bricking / Danger Remnant chips (#expDangerChips)
+    const dangerChips=card.querySelector('#expDangerChips');
+    if(dangerChips){
+      dangerChips.querySelectorAll('button').forEach(btn=>{
+        totalItems++;
+        const ok=fn(title+'\n'+(btn.textContent||'')+' '+(btn.dataset.warn||''));
+        btn.classList.toggle('q-hide', !ok);
+        if(ok){ cardMatched++; matchedItems++; }
+      });
+    }
+
+    // 7. Expedition Remnant Upside Modifiers (#expUpsideTable > div)
+    const upside=card.querySelector('#expUpsideTable');
+    if(upside){
+      upside.querySelectorAll(':scope > div').forEach(div=>{
+        totalItems++;
+        const key=div.querySelector('[data-rwk]')?.dataset.rwk||'';
+        const ok=fn(title+'\n'+(div.textContent||'')+' '+key);
+        div.classList.toggle('q-hide', !ok);
+        if(ok){ cardMatched++; matchedItems++; }
+      });
+    }
+
+    // 8. Expedition Live Detected Remnants (#expRemnantsList > div)
+    const remList=card.querySelector('#expRemnantsList');
+    if(remList && !card.querySelector('#expRemnantsWrap')?.hidden){
+      remList.querySelectorAll(':scope > div').forEach(div=>{
+        totalItems++;
+        const ok=fn(title+'\n'+(div.textContent||''));
+        div.classList.toggle('q-hide', !ok);
+        if(ok){ cardMatched++; matchedItems++; }
+      });
+    }
+
+    // 9. Expedition Planner live summary (#expSummary)
+    const expSum=card.querySelector('#expSummary');
+    if(expSum){
+      totalItems++;
+      const ok=fn(title+'\n'+(expSum.textContent||''));
+      expSum.classList.toggle('q-hide', !ok);
+      if(ok){ cardMatched++; matchedItems++; }
+    }
+
+    card.classList.toggle('q-hide', cardMatched===0);
+  });
+
+  qUpdateBar(viewName, q, matchedItems, totalItems, cfg.empty);
+}
+
+function wireInstantSearch(){
+  const bind=(barKey, inputSel, applyFn)=>{
+    const bar=$(`[data-qbar="${barKey}"]`);
+    const inp=$(inputSel);
+    if(!bar || !inp) return;
+    inp.addEventListener('input', applyFn);
+    inp.addEventListener('keydown', e=>{
+      if(e.key==='Escape' && inp.value){ inp.value=''; applyFn(); e.stopPropagation(); }
+    });
+    bar.querySelector('[data-qclr]')?.addEventListener('click', ()=>{
+      inp.value=''; applyFn(); inp.focus();
+    });
+    bar.querySelector('[data-qhelpbtn]')?.addEventListener('click', e=>{
+      const help=bar.querySelector('[data-qhelp]');
+      if(!help) return;
+      help.hidden=!help.hidden;
+      e.currentTarget.classList.toggle('on', !help.hidden);
+    });
+  };
+  bind('drules',     '#drSearch',  applyDrSearch);
+  bind('settings',   '#setSearch', ()=>applyCardSearch('settings'));
+  bind('value',      '#valSearch', ()=>applyCardSearch('value'));
+  bind('expedition', '#expSearch', ()=>applyCardSearch('expedition'));
+}
+
+wireSettings(); wireHpBars(); wireMinions(); wireCharStats(); wireTerrain(); wireGround(); wireHover(); wireStashValue(); wireMono(); wireExchange(); wireExpedition(); wireAutomation(); wireInstantSearch();
 loadIcons().then(()=>{ loadSettings(); loadFilters(); }); // Rules is the default tab
 tick(); setInterval(tick, 1000);
 checkVersion();

@@ -35,7 +35,36 @@ public readonly record struct HpBarTarget(Vector3 World, float Frac, float Width
 /// <summary>One spawned minion type. <see cref="Count"/> is how many of that type are alive
 /// (0 when the last one died and the HUD is keeping the row). HP is the lowest living member
 /// of the type, so the bar shows the one in the most danger.</summary>
-public readonly record struct MinionHudRow(string Name, int Count, int HpCur, int HpMax, float Frac);
+public readonly record struct MinionHudRow(string Name, int Count, int HpCur, int HpMax, float Frac, string IconKey = "");
+
+/// <summary>Live character stats + per-area XP/kills/gold tracking for the Character Stats HUD.</summary>
+public sealed record CharacterStatsHudData(
+    int Level,
+    double ProgressPct,
+    long XpGained,
+    double LevelGainPct,
+    double XpPerHour,
+    double? TimeToLevelSecs,
+    int? RunsToNext,
+    int? TotalRuns,
+    int AreaLevelDiff,
+    int KillsTotal,
+    int KillsArea,
+    double AreaTimeSecs,
+    int GoldCurrent,
+    int GoldGain,
+    bool HasGold,
+    int ArmourRating,
+    int PhysReductionPct,
+    int EvasionRating,
+    int EvadePct,
+    int BlockPct,
+    int DeflectPct,
+    int FireCap, int FireDiff,
+    int ColdCap, int ColdDiff,
+    int LightCap, int LightDiff,
+    int ChaosCap, int ChaosDiff,
+    float LifeRegen, float EsRegen, float ManaRegen);
 
 /// <summary>A priced ground-item label drawn over the in-world loot icon. <see cref="World"/> is the
 /// dropped item's world position (projected via the camera matrix, like HP bars). <see cref="Name"/> is
@@ -279,10 +308,14 @@ public sealed record RenderContext(
     IReadOnlyList<MinionHudRow>? Minions = null,
     int MinionCount = 0,
     MinionHudSettings? MinionHud = null,
+    CharacterStatsHudData? CharacterStats = null,
+    CharacterStatsSettings? CharacterStatsConfig = null,
     POE2Radar.Overlay.Items.StashValueSnapshot? StashValue = null,
     StashValueSettings? StashValueConfig = null,
     SekhemasAdvisor.Plan? SekhemasPlan = null,
     IReadOnlyDictionary<uint, SekhemasAdvisor.Marker>? SekhemasMarkers = null,
     IReadOnlyList<(int x, int y)>? SekhemasRoute = null,
     // Hide the map radar while a matching game panel (inventory, ritual, stash, other) is open.
-    bool HideMapForPanel = false);
+    bool HideMapForPanel = false,
+    bool HideMinionsForPanel = false,
+    bool HideCharStatsForPanel = false);

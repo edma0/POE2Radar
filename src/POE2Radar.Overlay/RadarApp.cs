@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using NumVec2 = System.Numerics.Vector2;
 using POE2Radar.Core;
 using POE2Radar.Core.Game;
+using POE2Radar.Overlay.Automation;
 using POE2Radar.Overlay.Config;
 using POE2Radar.Overlay.Input;
 using POE2Radar.Overlay.Items;
@@ -199,12 +200,28 @@ public sealed class RadarApp : IDisposable
     // reads (via the spec's captured addresses) so bars track moving monsters smoothly without re-walking.
     private readonly record struct HpBarSpec(nint Entity, nint Render, nint Life, float Width, uint Fill, float BorderWidth, uint Border);
     private readonly List<HpBarTarget> _hpFrame = new();   // render-thread scratch (rebuilt per frame)
-    private readonly record struct MinionSpec(string Name, nint Life, int HpCur, int HpMax);
+    private readonly record struct MinionSpec(string Name, nint Life, int HpCur, int HpMax, string IconKey);
     private readonly List<MinionHudRow> _minionFrame = new();
     private readonly List<string> _minionOrder = new();
     private readonly Dictionary<string, MinionHudRow> _minionLast = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _minionRememberedRank = new(StringComparer.OrdinalIgnoreCase);
+    private string _minionRankChar = "";
     private uint _minionRosterArea;
     private int _minionCount;
+    // Character stats HUD: per-area XP/kills/gold baseline (world thread only; published in WorldSnapshot).
+    private nint _charStatsArea;
+    private uint _charStatsAreaHash;
+    private string _charStatsPlayerName = "";
+    private long _charStatsJoinXp;
+    private int _charStatsJoinKills;
+    private int? _charStatsJoinGold;
+    private DateTime _charStatsJoinUtc;
+    private DateTime _nextCharStatsAt = DateTime.MinValue;
+    private CharacterStatsHudData? _charStats;
+    private DateTime _nextSkillSlotsAt = DateTime.MinValue;
+    private IReadOnlyList<string> _skillSlots = Array.Empty<string>();
+    private bool _skillSlotsFromUi;
+    private string _skillSlotsChar = "";
     // Ground-item label SPEC (world rate): the priced facts + the item's Render component address. Its
     // live world position is re-read every RENDER frame into _itemFrame so the label tracks smoothly
     // (dropped items bob, so a 30 Hz-sampled position aliases/jitters when projected at render rate —
@@ -230,7 +247,12 @@ public sealed class RadarApp : IDisposable
         IReadOnlyList<LegendEntry> Legend,
         IReadOnlyList<string> SelectedSnapshot,
         CampaignMapMarkers? CampaignMarkers = null,
-        IReadOnlyList<MinionSpec>? Minions = null)
+        IReadOnlyList<MinionSpec>? Minions = null,
+        CharacterStatsHudData? CharacterStats = null,
+        IReadOnlyList<string>? SkillSlots = null,
+        Poe2Live.AutomationSnapshot? Automation = null,
+        Poe2Live.OpenPanels OpenPanels = Poe2Live.OpenPanels.None,
+        IReadOnlyList<nint>? MapElements = null)
     {
         public static readonly WorldSnapshot Empty = new(
             false, 0, 0, "", 0, Array.Empty<Poe2Live.EntityDot>(), Array.Empty<Poe2Live.Landmark>(), null,
@@ -250,9 +272,11 @@ public sealed class RadarApp : IDisposable
     private nint _gameHwnd;
     private volatile bool _shutdown;
 
-    // ── Auto-flask. Foreground + in-game gated; F8 master kill-switch.
+    // ── Auto-flask & Skill Automation. Foreground + in-game gated; F8 master kill-switch.
     //    Flask keys are configurable in RadarSettings (LifeKey/ManaKey). ──
     private bool _autoFlask;                               // restored from settings in ctor; toggle with F8
+    private volatile bool _killSwitchTripped;              // F8 master kill-switch when skill automation is enabled
+    private readonly AutomationEngine _automation = new();
     private readonly bool _inputEnabled;
     private DateTime _lifeFiredAt = DateTime.MinValue, _manaFiredAt = DateTime.MinValue;
     private DateTime _nextToggleAt = DateTime.MinValue;
@@ -262,6 +286,7 @@ public sealed class RadarApp : IDisposable
     private string _flaskNote = "";
     private string _charName = "";   // render thread (RadarState.CharName); area code comes from the snapshot
     private nint _charNameFor;   // local-player ptr the cached _charName was read for (re-read only on change)
+    private string _autoProfileChar = ""; // last character name we ran automation profile auto-selection for
     private float[]? _cameraMatrix;
 
     // Render inputs rebuilt at world rate (30 Hz), not per render frame: they only change with the
@@ -669,7 +694,7 @@ public sealed class RadarApp : IDisposable
         _api = new ApiServer(() => _state, _settings, GetNavSelection, ToggleNavTarget, ClearNavSelection,
                              _hidden, _displayRules, _landmarkStore, CurrentTilePaths, () => _modCatalog.All, PricesJson, AtlasJson, SetAtlasSelection,
                              SetAtlasHighlight, VersionJson, _settings.ApiPort, ExpeditionJson, HandleExpeditionAction,
-                             () => _itemPanels.CurrentValues);
+                             () => _itemPanels.CurrentValues, () => _automation.Snapshot, ToggleKillSwitch);
         try { _api.Start(); Console.WriteLine($"API on http://localhost:{_settings.ApiPort} (dashboard at /)"); }
         catch (Exception ex) { Console.Error.WriteLine($"API server disabled: {ex.Message}"); }
         Console.WriteLine("Hotkeys: F6=add nearest path target  F7=clear path targets  "
@@ -733,7 +758,8 @@ public sealed class RadarApp : IDisposable
                 if (_gameHwnd == 0) _gameHwnd = OverlayNative.FindWindowForProcess(_process.ProcessId);
                 if (_gameHwnd != 0) _window.TrackGameWindow(_gameHwnd);
                 if (!_window.PumpMessages()) break;
-                Tick();
+                try { Tick(); }
+                catch (Exception ex) { Console.Error.WriteLine($"Render tick error: {ex.Message}"); }
 
                 // Effective render FPS over a rolling ~500 ms window (actual loop iterations/sec, after
                 // pacing) — exposed via /state so we can verify we're truly hitting FpsCap, not just asking.
@@ -1164,6 +1190,8 @@ public sealed class RadarApp : IDisposable
         POE2Radar.Core.Game.Vector3? playerWorld = null;   // live player feet (incl. Z) for the world-ground route anchor
         var map = default(Poe2Live.MapUi);
         var hideMapForPanel = false;
+        var hideMinionsForPanel = false;
+        var hideCharStatsForPanel = false;
         // Atlas routes/markers re-read per frame (positions from node elements) so they track pan at full FPS.
         NumVec2? atlasStart = null, atlasEnd = null, atlasCurrent = null;
         List<NumVec2>? atlasRoute = null;
@@ -1186,21 +1214,59 @@ public sealed class RadarApp : IDisposable
 
             player = _liveRender.PlayerGrid(localPlayer) ?? NumVec2.Zero;
             playerWorld = _liveRender.PlayerWorld(localPlayer);   // same Render read PlayerGrid uses; live each frame
-            map = _liveRender.ReadMap(inGameState, areaInstance);
-            if (_settings.HideMapOnInventory || _settings.HideMapOnRitual
-                || _settings.HideMapOnStash || _settings.HideMapOnOtherPanels)
+            // Fast render-thread map read using element addresses discovered on the world thread
+            // (never runs a 30k-node UiRoot BFS on the Win32 message-pump thread).
+            map = _liveRender.ReadMapFromElements(areaInstance, snap.MapElements);
+            var mn = _settings.Minions;
+            var autoCfg = _settings.Automation;
+            var needPanelScan = _settings.HideMapOnInventory || _settings.HideMapOnRitual
+                || _settings.HideMapOnLeftPanel || _settings.HideMapOnRightPanel || _settings.HideMapOnFullscreenPanel
+                || mn.HideOnInventory || mn.HideOnRitual
+                || mn.HideOnLeftPanel || mn.HideOnRightPanel || mn.HideOnFullscreenPanel
+                || _settings.CharacterStats.HideOnPanels
+                || (autoCfg.Enabled && autoCfg.PauseWhenPanelsOpen);
+            // Open panels are scanned on the world thread (~30 Hz) so the render/UI thread never
+            // traverses UiRoot trees during heavy fights.
+            var openPanels = needPanelScan && snap.InGame && snap.AreaHash == _areaHash
+                ? snap.OpenPanels
+                : Poe2Live.OpenPanels.None;
+            if (needPanelScan)
             {
-                var open = _liveRender.DetectOpenPanels(inGameState, areaInstance, _window.Width, _window.Height);
-                hideMapForPanel = (_settings.HideMapOnInventory && open.HasFlag(Poe2Live.OpenPanels.Inventory))
-                    || (_settings.HideMapOnStash && open.HasFlag(Poe2Live.OpenPanels.Stash))
-                    || (_settings.HideMapOnRitual && open.HasFlag(Poe2Live.OpenPanels.Ritual))
-                    || (_settings.HideMapOnOtherPanels && open.HasFlag(Poe2Live.OpenPanels.Other));
+                hideMapForPanel = ShouldHideForPanels(openPanels,
+                    _settings.HideMapOnInventory, _settings.HideMapOnRitual,
+                    _settings.HideMapOnLeftPanel, _settings.HideMapOnRightPanel, _settings.HideMapOnFullscreenPanel);
+                hideMinionsForPanel = ShouldHideForPanels(openPanels,
+                    mn.HideOnInventory, mn.HideOnRitual,
+                    mn.HideOnLeftPanel, mn.HideOnRightPanel, mn.HideOnFullscreenPanel);
+                hideCharStatsForPanel = _settings.CharacterStats.HideOnPanels && openPanels != Poe2Live.OpenPanels.None;
             }
             // Player name reads a StdWString (allocates a string) — read it only when the local-player
             // pointer changes (i.e. once per session), not every render frame.
             if (localPlayer != _charNameFor) { _charNameFor = localPlayer; _charName = _liveRender.PlayerName(localPlayer); }
+            if (!string.IsNullOrWhiteSpace(_charName) && !string.Equals(_charName, _autoProfileChar, StringComparison.OrdinalIgnoreCase))
+            {
+                _autoProfileChar = _charName;
+                if (autoCfg.SelectProfileForCharacter(_charName))
+                {
+                    _ = Task.Run(_settings.Save);
+                    var pName = autoCfg.ActiveProfile?.Name ?? "None (unassigned)";
+                    Console.WriteLine($"Automation profile for {_charName}: {pName}");
+                }
+            }
             _cameraMatrix = _liveRender.CameraMatrix(inGameState);
-            TickAutoFlask(localPlayer);
+            var liveVitals = TickAutoFlask(localPlayer);
+            var autoFresh = snap.InGame && snap.AreaHash == _areaHash;
+            _automation.Tick(
+                autoCfg,
+                _inputEnabled,
+                _killSwitchTripped,
+                _gameHwnd != 0 && GetForegroundWindow() == _gameHwnd,
+                liveVitals,
+                player,
+                openPanels,
+                autoFresh ? (snap.Automation ?? Poe2Live.AutomationSnapshot.Empty) : Poe2Live.AutomationSnapshot.Empty,
+                autoFresh ? snap.Entities : Array.Empty<Poe2Live.EntityDot>(),
+                _charName);
 
             // Refresh each HP-bar mob's live position + HP from the world tick's spec (which captured the
             // mob's Render/Life component addresses) using the RENDER reader — so bars track moving mobs
@@ -1282,7 +1348,7 @@ public sealed class RadarApp : IDisposable
                 }
             }
         }
-        else { if (_hpFrame.Count > 0) _hpFrame.Clear(); if (_minionFrame.Count > 0) _minionFrame.Clear(); _minionCount = 0; ClearMinionRoster(); if (_itemFrame.Count > 0) _itemFrame.Clear(); if (_lootTagFrame.Count > 0) _lootTagFrame.Clear(); if (_atlasMarkFrame.Count > 0) _atlasMarkFrame.Clear(); _hoverFrame = null; }
+        else { if (_hpFrame.Count > 0) _hpFrame.Clear(); if (_minionFrame.Count > 0) _minionFrame.Clear(); _minionCount = 0; ClearMinionRoster(); if (_itemFrame.Count > 0) _itemFrame.Clear(); if (_lootTagFrame.Count > 0) _lootTagFrame.Clear(); if (_atlasMarkFrame.Count > 0) _atlasMarkFrame.Clear(); _hoverFrame = null; _autoProfileChar = ""; _automation.PublishNotInGame(_inputEnabled, _killSwitchTripped, _settings.Automation); }
 
         // Zone-load guard: the world snapshot lags the live chain by up to one world pass, so right after a
         // zone change its entities/terrain/route still belong to the PREVIOUS area. Only draw them once the
@@ -1311,7 +1377,7 @@ public sealed class RadarApp : IDisposable
             snap.AreaCode, _charName, snap.CharLevel, _worldMs, _renderMs, mr.Markers, _fps,
             DrawMs: _drawMs, PresentMs: _presentMs,
             ex.Open, ex.Summary, ex.Offered, ex.Wanted, ex.HaveQty, ex.FillNote,
-            trial?.Plan, trial?.Markers.Count ?? 0, hideMapForPanel);
+            trial?.Plan, trial?.Markers.Count ?? 0, hideMapForPanel, worldFresh ? snap.CharacterStats : null);
 
         var realActive = _gameHwnd != 0 && GetForegroundWindow() == _gameHwnd;
         // "Always show" draws the overlay even when PoE2 isn't focused (for dashboard calibration).
@@ -1419,8 +1485,12 @@ public sealed class RadarApp : IDisposable
             Minions: worldFresh && _settings.Minions.Enabled ? _minionFrame : null,
             MinionCount: worldFresh && _settings.Minions.Enabled ? _minionCount : 0,
             MinionHud: _settings.Minions,
+            CharacterStats: worldFresh && _settings.CharacterStats.Enabled ? snap.CharacterStats : null,
+            CharacterStatsConfig: _settings.CharacterStats,
             SekhemasPlan: trial?.Plan, SekhemasMarkers: trial?.Markers, SekhemasRoute: trial?.Route,
-            HideMapForPanel: hideMapForPanel);
+            HideMapForPanel: hideMapForPanel,
+            HideMinionsForPanel: hideMinionsForPanel,
+            HideCharStatsForPanel: hideCharStatsForPanel);
         // The overlay is only visible while PoE2 is foreground (Render draws nothing otherwise). Skip
         // the whole draw + UpdateLayeredWindow blit when unfocused — but render once on the focus-loss
         // transition so the last visible frame is cleared rather than left frozen on screen.
@@ -1458,6 +1528,8 @@ public sealed class RadarApp : IDisposable
             _tilePathsForApi = null;
             _retiredSupplyEstimates.Clear();
             _supplyApproaches.Clear();
+            _nextCharStatsAt = DateTime.MinValue;
+            _nextSkillSlotsAt = DateTime.MinValue;
         }
         var areaLevel = _live.AreaLevel(areaInstance);
         var areaCode = _live.AreaCode(areaInstance);
@@ -1612,9 +1684,167 @@ public sealed class RadarApp : IDisposable
         _selectedSnapshot = SnapshotSelection();
         _legend = BuildLegend(_selectedSnapshot);
 
+        var charStats = UpdateCharacterStats(areaInstance, localPlayer, areaHash, areaLevel);
+        var skillSlots = UpdateSkillSlots(inGameState, areaInstance, localPlayer);
+        var autoSnap = _live.ReadAutomationState(inGameState, areaInstance, localPlayer);
+        var mapElements = _live.DiscoverMapElementsSnapshot(inGameState, areaInstance);
+        var mn = _settings.Minions;
+        var autoCfg = _settings.Automation;
+        var needPanelScan = _settings.HideMapOnInventory || _settings.HideMapOnRitual
+            || _settings.HideMapOnLeftPanel || _settings.HideMapOnRightPanel || _settings.HideMapOnFullscreenPanel
+            || mn.HideOnInventory || mn.HideOnRitual
+            || mn.HideOnLeftPanel || mn.HideOnRightPanel || mn.HideOnFullscreenPanel
+            || _settings.CharacterStats.HideOnPanels
+            || (autoCfg.Enabled && autoCfg.PauseWhenPanelsOpen);
+        var openPanels = needPanelScan
+            ? _live.DetectOpenPanels(inGameState, areaInstance, _window.Width, _window.Height)
+            : Poe2Live.OpenPanels.None;
+
         // Publish the whole immutable world snapshot atomically for the render thread.
         _world = new WorldSnapshot(true, areaHash, areaLevel, areaCode, _charLevel,
-            _entities, _landmarks, _terrain, hpSpecs, itemLabels, _selectedPaths, _legend, _selectedSnapshot, campaignMarkers, minions);
+            _entities, _landmarks, _terrain, hpSpecs, itemLabels, _selectedPaths, _legend, _selectedSnapshot, campaignMarkers, minions, charStats, skillSlots, autoSnap, openPanels, mapElements);
+    }
+
+    private IReadOnlyList<string> UpdateSkillSlots(nint inGameState, nint areaInstance, nint localPlayer)
+    {
+        if (!_settings.Minions.Enabled || !_settings.Minions.OrderBySkillSlot) return _skillSlots;
+
+        var charName = _live.PlayerName(localPlayer);
+        if (!string.IsNullOrEmpty(charName) && !string.Equals(charName, _skillSlotsChar, StringComparison.OrdinalIgnoreCase))
+        {
+            _skillSlotsChar = charName;
+            _nextSkillSlotsAt = DateTime.MinValue;
+            if (_settings.Minions.SavedSkillSlots.TryGetValue(charName, out var saved) && saved is { Count: > 0 })
+            {
+                _skillSlots = saved;
+                _skillSlotsFromUi = true;
+            }
+            else
+            {
+                _skillSlots = Array.Empty<string>();
+                _skillSlotsFromUi = false;
+            }
+        }
+
+        var now = DateTime.UtcNow;
+        if (now < _nextSkillSlotsAt && _skillSlots.Count > 0) return _skillSlots;
+        // Poll faster until we capture an authoritative Skills-panel UI read (so quick G taps aren't missed).
+        _nextSkillSlotsAt = now.AddMilliseconds(_skillSlotsFromUi ? 1000 : 250);
+
+        var read = _live.ReadSkillSlotOrder(inGameState, areaInstance, out var fromUi);
+        if (read.Count == 0) return _skillSlots;
+
+        if (fromUi)
+        {
+            _skillSlots = read;
+            _skillSlotsFromUi = true;
+            if (!string.IsNullOrEmpty(charName))
+            {
+                var prev = _settings.Minions.SavedSkillSlots.TryGetValue(charName, out var existing) ? existing : null;
+                if (prev is null || !prev.SequenceEqual(read, StringComparer.Ordinal))
+                {
+                    var next = new Dictionary<string, List<string>>(_settings.Minions.SavedSkillSlots, StringComparer.OrdinalIgnoreCase)
+                    {
+                        [charName] = read,
+                    };
+                    _settings.Minions.SavedSkillSlots = next;
+                    _settings.Save();
+                }
+            }
+        }
+        else if (!_skillSlotsFromUi)
+        {
+            // Never overwrite an authoritative Skills-panel UI order with the degraded inventory fallback
+            // after a zone change (where PoE2 resets the Skills UI rows until you press G again).
+            _skillSlots = read;
+        }
+        return _skillSlots;
+    }
+
+    private static bool ShouldHideForPanels(
+        Poe2Live.OpenPanels open,
+        bool inventory, bool ritual, bool leftPanel, bool rightPanel, bool fullscreenPanel) =>
+        (inventory && open.HasFlag(Poe2Live.OpenPanels.Inventory))
+        || (ritual && open.HasFlag(Poe2Live.OpenPanels.Ritual))
+        || (leftPanel && open.HasFlag(Poe2Live.OpenPanels.LeftPanel))
+        || (rightPanel && open.HasFlag(Poe2Live.OpenPanels.RightPanel))
+        || (fullscreenPanel && open.HasFlag(Poe2Live.OpenPanels.FullscreenPanel));
+
+    private CharacterStatsHudData? UpdateCharacterStats(nint areaInstance, nint localPlayer, uint areaHash, int areaLevel)
+    {
+        if (!_settings.CharacterStats.Enabled)
+        {
+            _charStats = null;
+            return null;
+        }
+        var now = DateTime.UtcNow;
+        var sameArea = areaInstance == _charStatsArea && areaHash == _charStatsAreaHash;
+        if (sameArea && now < _nextCharStatsAt && _charStats is not null)
+            return _charStats;
+        _nextCharStatsAt = now.AddMilliseconds(200);
+
+        var raw = _live.ReadCharacterStats(areaInstance, localPlayer);
+        if (raw is not { } s) return sameArea ? _charStats : null;
+
+        var charName = _live.PlayerName(localPlayer);
+        if (!sameArea || !string.Equals(charName, _charStatsPlayerName, StringComparison.Ordinal))
+        {
+            _charStatsArea = areaInstance;
+            _charStatsAreaHash = areaHash;
+            _charStatsPlayerName = charName;
+            _charStatsJoinXp = s.Xp;
+            _charStatsJoinKills = s.Kills;
+            _charStatsJoinGold = s.Gold;
+            _charStatsJoinUtc = now;
+        }
+        else if (_charStatsJoinGold is null && s.Gold is { } firstGold)
+        {
+            _charStatsJoinGold = firstGold;
+        }
+
+        var xpGained = s.Xp - _charStatsJoinXp;
+        var killsArea = s.Kills - _charStatsJoinKills;
+        var elapsed = Math.Max(0.0, (now - _charStatsJoinUtc).TotalSeconds);
+        var hasGold = s.Gold.HasValue || _charStatsJoinGold.HasValue;
+        var goldCur = s.Gold ?? _charStatsJoinGold ?? 0;
+        var goldGain = s.Gold is { } cg && _charStatsJoinGold is { } jg ? cg - jg : 0;
+
+        var progress = PlayerExperience.ProgressPercent(s.Level, s.Xp);
+        var lvlGainPct = PlayerExperience.LevelGainPercent(s.Level, xpGained);
+        var xpPerHr = elapsed > 0.5 ? xpGained / elapsed * 3600.0 : 0.0;
+        var ttl = PlayerExperience.TimeToLevelSeconds(xpGained, elapsed, s.Level, s.Xp);
+        var runsNext = PlayerExperience.RunsToNextLevel(s.Level, s.Xp, xpGained);
+        var runsTotal = PlayerExperience.TotalRunsForLevel(s.Level, xpGained);
+        var areaDiff = areaLevel > 0 ? s.Level - areaLevel : 0;
+
+        _charStats = new CharacterStatsHudData(
+            Level: s.Level,
+            ProgressPct: progress,
+            XpGained: xpGained,
+            LevelGainPct: lvlGainPct,
+            XpPerHour: xpPerHr,
+            TimeToLevelSecs: ttl,
+            RunsToNext: runsNext,
+            TotalRuns: runsTotal,
+            AreaLevelDiff: areaDiff,
+            KillsTotal: s.Kills,
+            KillsArea: killsArea,
+            AreaTimeSecs: elapsed,
+            GoldCurrent: goldCur,
+            GoldGain: goldGain,
+            HasGold: hasGold,
+            ArmourRating: s.Armour,
+            PhysReductionPct: s.PhysReductionPct,
+            EvasionRating: s.Evasion,
+            EvadePct: s.EvadePct,
+            BlockPct: s.BlockPct,
+            DeflectPct: s.DeflectPct,
+            FireCap: s.FireRes, FireDiff: PlayerExperience.ResistanceDifference(s.FireRes, s.FireUncapped, s.FireMax),
+            ColdCap: s.ColdRes, ColdDiff: PlayerExperience.ResistanceDifference(s.ColdRes, s.ColdUncapped, s.ColdMax),
+            LightCap: s.LightningRes, LightDiff: PlayerExperience.ResistanceDifference(s.LightningRes, s.LightningUncapped, s.LightningMax),
+            ChaosCap: s.ChaosRes, ChaosDiff: PlayerExperience.ResistanceDifference(s.ChaosRes, s.ChaosUncapped, s.ChaosMax),
+            LifeRegen: s.LifeRegen, EsRegen: s.EsRegen, ManaRegen: s.ManaRegen);
+        return _charStats;
     }
 
     /// <summary>
@@ -1767,7 +1997,8 @@ public sealed class RadarApp : IDisposable
         {
             if (!e.IsAlive || e.HpMax <= 0 || !Poe2Live.IsPlayerMinion(e.Metadata, e.Reaction)) continue;
             _live.TryBarComponents(e.Address, out _, out var life);
-            specs.Add(new MinionSpec(MinionHudName(e.Metadata), life, e.HpCur, e.HpMax));
+            var name = MinionHudName(e.Metadata);
+            specs.Add(new MinionSpec(name, life, e.HpCur, e.HpMax, MinionIconCache.ResolveKey(e.Metadata, name)));
         }
         return specs;
     }
@@ -1802,12 +2033,17 @@ public sealed class RadarApp : IDisposable
         _minionRosterArea = 0;
     }
 
-    /// <summary>Re-read minion life, group by type, keep first-seen order, and optionally keep dead types at 0.</summary>
+    /// <summary>Re-read minion life, group by type, keep stable order across zone changes, and optionally keep dead types at 0.</summary>
     private void RefreshMinions(WorldSnapshot snap)
     {
         _minionFrame.Clear();
         _minionCount = 0;
-        if (!_settings.Minions.Enabled) { ClearMinionRoster(); return; }
+        if (!_settings.Minions.Enabled) { ClearMinionRoster(); _minionRememberedRank.Clear(); _minionRankChar = ""; return; }
+        if (!string.IsNullOrEmpty(_charName) && !string.Equals(_charName, _minionRankChar, StringComparison.OrdinalIgnoreCase))
+        {
+            _minionRankChar = _charName;
+            _minionRememberedRank.Clear();
+        }
         if (snap.AreaHash != _minionRosterArea)
         {
             ClearMinionRoster();
@@ -1832,10 +2068,10 @@ public sealed class RadarApp : IDisposable
                 if (groups.TryGetValue(spec.Name, out var row))
                 {
                     groups[spec.Name] = frac < row.Frac
-                        ? new MinionHudRow(spec.Name, row.Count + 1, cur, max, frac)
+                        ? new MinionHudRow(spec.Name, row.Count + 1, cur, max, frac, spec.IconKey)
                         : row with { Count = row.Count + 1 };
                 }
-                else groups[spec.Name] = new MinionHudRow(spec.Name, 1, cur, max, frac);
+                else groups[spec.Name] = new MinionHudRow(spec.Name, 1, cur, max, frac, spec.IconKey);
             }
         }
 
@@ -1843,21 +2079,44 @@ public sealed class RadarApp : IDisposable
         {
             if (!_minionLast.ContainsKey(name)) _minionOrder.Add(name);
             _minionLast[name] = row;
+            if (!_minionRememberedRank.ContainsKey(name))
+                _minionRememberedRank[name] = _minionRememberedRank.Count;
         }
 
         var keepDead = _settings.Minions.KeepDead;
         if (!keepDead)
             _minionOrder.RemoveAll(name => !groups.ContainsKey(name));
 
-        var cap = _settings.Minions.LowestCount;
-        var take = cap <= 0 ? _minionOrder.Count : Math.Min(cap, _minionOrder.Count);
-        for (var i = 0; i < take; i++)
+        var ordered = new List<(MinionHudRow Row, int SlotIdx, int RankIdx, int SeenIdx)>(_minionOrder.Count);
+        var skillSlots = _settings.Minions.OrderBySkillSlot ? snap.SkillSlots : null;
+        for (var i = 0; i < _minionOrder.Count; i++)
         {
             var name = _minionOrder[i];
-            if (groups.TryGetValue(name, out var live)) _minionFrame.Add(live);
+            MinionHudRow row;
+            if (groups.TryGetValue(name, out var live)) row = live;
             else if (keepDead && _minionLast.TryGetValue(name, out var last))
-                _minionFrame.Add(new MinionHudRow(name, 0, 0, last.HpMax, 0f));
+                row = new MinionHudRow(name, 0, 0, last.HpMax, 0f, last.IconKey);
+            else continue;
+
+            var slotIdx = skillSlots is { Count: > 0 }
+                ? MinionIconCache.MatchSkillSlotIndex(row.Name, row.IconKey, skillSlots)
+                : int.MaxValue;
+            var rankIdx = _minionRememberedRank.TryGetValue(name, out var r) ? r : int.MaxValue;
+            ordered.Add((row, slotIdx, rankIdx, i));
         }
+
+        ordered.Sort((a, b) =>
+        {
+            var c = a.SlotIdx.CompareTo(b.SlotIdx);
+            if (c != 0) return c;
+            c = a.RankIdx.CompareTo(b.RankIdx);
+            return c != 0 ? c : a.SeenIdx.CompareTo(b.SeenIdx);
+        });
+
+        var cap = _settings.Minions.LowestCount;
+        var take = cap <= 0 ? ordered.Count : Math.Min(cap, ordered.Count);
+        for (var i = 0; i < take; i++)
+            _minionFrame.Add(ordered[i].Row);
     }
 
     private void UpdateBattlefield(nint inGameState, uint areaHash)
@@ -2373,7 +2632,7 @@ public sealed class RadarApp : IDisposable
     /// The life flask's trigger pool is selectable (LifeFlaskMode): Health%, Energy Shield%, or
     /// Either — ES is ignored on builds with no ES pool, so "Either" is safe for a pure-life build.
     /// </summary>
-    private void TickAutoFlask(nint localPlayer)
+    private Poe2Live.Vitals? TickAutoFlask(nint localPlayer)
     {
         // No plausible vitals read (Life component missing, or vital offsets drifted past the auto-
         // relocation's reach): DON'T fire — firing on unknown HP would either spam or never trigger.
@@ -2381,13 +2640,14 @@ public sealed class RadarApp : IDisposable
         if (_liveRender.PlayerVitals(localPlayer) is not { } v)
         {
             _flaskNote = "paused (vitals unreadable — offsets may have drifted)";
-            return;
+            return null;
         }
         _hpPct = v.HpPct; _manaPct = v.ManaPct; _esPct = v.EsPct;
 
-        if (!_autoFlask) { _flaskNote = _inputEnabled ? "OFF (F8)" : "OFF (research mode)"; return; }
-        if (v.HpCur <= 0) { _flaskNote = "paused (character dead)"; return; }
-        if (GetForegroundWindow() != _gameHwnd) { _flaskNote = "paused (PoE2 not focused)"; return; }
+        if (_killSwitchTripped) { _flaskNote = "KILLED (F8)"; return v; }
+        if (!_autoFlask) { _flaskNote = _inputEnabled ? "OFF (F8)" : "OFF (research mode)"; return v; }
+        if (v.HpCur <= 0) { _flaskNote = "paused (character dead)"; return v; }
+        if (GetForegroundWindow() != _gameHwnd) { _flaskNote = "paused (PoE2 not focused)"; return v; }
         _flaskNote = "armed";
 
         // Which pool(s) the single life-flask key watches. ES only participates when a real ES pool is
@@ -2413,20 +2673,37 @@ public sealed class RadarApp : IDisposable
             _flaskNote = SendInputNative.TryTap((ushort)_settings.ManaKey) ? $"mana@{v.ManaPct:F0}%" : "mana input failed";
             _manaFiredAt = now;
         }
+        return v;
     }
 
-    /// <summary>Poll overlay hotkeys: F8 auto-flask toggle, F9 quit, F12 dashboard, F6/F7 path targets.
+    private bool ToggleKillSwitch(bool? setTripped)
+    {
+        _killSwitchTripped = setTripped ?? !_killSwitchTripped;
+        Console.WriteLine($"\nAutomation kill-switch (F8): {(_killSwitchTripped ? "KILLED" : "ARMED")}");
+        return _killSwitchTripped;
+    }
+
+    /// <summary>Poll overlay hotkeys: F8 master kill-switch / auto-flask toggle, F9 quit, F12 dashboard, F6/F7 path targets.
     /// Map calibration is web-config-only (no in-game keys, to avoid accidental presses).</summary>
     private void HandleHotkeys()
     {
-        // F8 master kill-switch for auto-flask (debounced).
+        // F8 master kill-switch (debounced): when Skill Automation is enabled, F8 immediately kills/resumes
+        // BOTH Skill Automation and Auto-Flask without altering saved settings; otherwise toggles Auto-Flask.
         if (_inputEnabled && Down(0x77) && DateTime.UtcNow >= _nextToggleAt)
         {
-            _autoFlask = !_autoFlask;
             _nextToggleAt = DateTime.UtcNow.AddMilliseconds(300);
-            _settings.AutoFlaskEnabled = _autoFlask;   // persist so the choice survives a restart
-            _settings.Save();
-            Console.WriteLine($"\nAuto-flask: {(_autoFlask ? "ON" : "OFF")}");
+            if (_settings.Automation.Enabled)
+            {
+                ToggleKillSwitch(null);
+            }
+            else
+            {
+                _killSwitchTripped = false;
+                _autoFlask = !_autoFlask;
+                _settings.AutoFlaskEnabled = _autoFlask;   // persist so the choice survives a restart
+                _settings.Save();
+                Console.WriteLine($"\nAuto-flask: {(_autoFlask ? "ON" : "OFF")}");
+            }
         }
         // F9 quits the overlay (besides the tray-icon Exit).
         if (Down(0x78)) { Console.WriteLine("\nF9 — exiting."); RequestShutdown(); }

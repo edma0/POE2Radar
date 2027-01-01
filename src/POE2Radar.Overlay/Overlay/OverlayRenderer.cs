@@ -58,6 +58,7 @@ public sealed partial class OverlayRenderer : IDisposable
     private readonly OverlayWindow _window;
     private TerrainBitmap? _terrain;
     private AtlasIconCache? _atlasIcons;   // #5: decoded atlas content-icon bitmaps (lazy per render target)
+    private MinionIconCache? _minionIcons; // decoded PoE2 minion skill-icon bitmaps (lazy per render target)
 
     // Per-icon-name geometry, built lazily from the SVG IconLibrary and cached for the renderer's
     // lifetime. A name that can't be resolved/parsed is mapped to the Circle geometry so something
@@ -91,6 +92,7 @@ public sealed partial class OverlayRenderer : IDisposable
         _bStyle    = rt.CreateSolidColorBrush(ColText);
         _tf = _window.DWriteFactory.CreateTextFormat("Consolas", null, FontWeight.Normal, FontStyle.Normal, FontStretch.Normal, 12f, "en-us");
         _atlasIcons = new AtlasIconCache();   // decode embedded atlas content PNGs once (#5)
+        _minionIcons = new MinionIconCache(); // decode embedded PoE2 minion skill-icon PNGs once
         _ready = true;
     }
 
@@ -131,10 +133,11 @@ public sealed partial class OverlayRenderer : IDisposable
                 DrawExpeditionWorld(rt, ctx);              // Expedition explosive circles, path, #1..#N, red X warnings
                 if (ctx.Map.IsVisible && !ctx.HideMapForPanel)
                     DrawMap(rt, ctx);                      // terrain + dots + on-map path polylines
-                else if (!ctx.Map.IsVisible && !ctx.HideMapForPanel)
+                else if (!ctx.Map.IsVisible && !ctx.HideMapForPanel && !(ctx.AutoRadar?.RoutesOnlyOnFullMap ?? false))
                     DrawPathsWorld(rt, ctx);               // ground waypoints + lines when the map is closed
 
                 DrawMinions(rt, ctx);
+                DrawCharacterStats(rt, ctx);
 
                 // The navigation-menu widget is ALWAYS interactive in-game (map open or not). It
                 // (re)builds _legendRowRects, so it must run last; nothing else touches those rects now.
@@ -1517,6 +1520,7 @@ public sealed partial class OverlayRenderer : IDisposable
     {
         var cfg = ctx.MinionHud;
         if (cfg is not { Enabled: true }) return;
+        if (ctx.HideMinionsForPanel) return;
         var rows = ctx.Minions ?? Array.Empty<MinionHudRow>();
         if (rows.Count == 0) return;
         var scale = Math.Clamp(cfg.Size, 0.6f, 2.5f);
@@ -1588,15 +1592,18 @@ public sealed partial class OverlayRenderer : IDisposable
             if (digits > maxDigits) maxDigits = digits;
             if (row.Name.Length > maxNameChars) maxNameChars = row.Name.Length;
         }
-        var countColW = maxDigits * _minionCountCharW;
-        var maxNameW = maxNameChars * _minionNameCharW;
-        var rightW = Math.Max(barW, maxNameW);
-        var contentW = countColW + countGap + rightW;
-
         var minStackH = barH + 3f * scale + _minionNameCapH;
         var baselineOffset = Math.Max(_minionCountCapH, minStackH);
         var valueH = (cfg.ShowPercent || cfg.ShowValues) ? _minionNameCapH + _minionNameDescent + 3f * scale : 0f;
         var rowContentH = baselineOffset + _minionNameDescent + valueH;
+        var showIcons = cfg.ShowIcons && _minionIcons is not null;
+        var iconSize = showIcons ? Math.Clamp(rowContentH - 2f * scale, 24f * scale, 48f * scale) : 0f;
+        var iconGap = showIcons ? 6f * scale : 0f;
+        var iconSlotW = showIcons ? iconSize + iconGap : 0f;
+        var countColW = maxDigits * _minionCountCharW;
+        var maxNameW = maxNameChars * _minionNameCharW;
+        var rightW = Math.Max(barW, maxNameW);
+        var contentW = iconSlotW + countColW + countGap + rightW;
         var cardPadY = cfg.RowCards ? 4f * scale : 0f;
         var cardH = rowContentH + cardPadY * 2f;
         var rowStride = cardH + rowGap;
@@ -1646,18 +1653,35 @@ public sealed partial class OverlayRenderer : IDisposable
             var dead = row.Count <= 0;
             var fill = dead || row.Frac <= low ? ColLowHp : new Color4(0.35f, 0.85f, 0.45f, 0.95f);
             var countText = row.Count.ToString();
-            float countX, rightX, barX;
+            float iconX, countX, rightX, barX;
             if (countOnRight)
             {
                 rightX = left + pad;
                 barX = rightX;
-                countX = rightX + rightW + countGap;
+                iconX = rightX + rightW + countGap;
+                countX = iconX + iconSlotW;
             }
             else
             {
-                countX = left + pad;
+                iconX = left + pad;
+                countX = iconX + iconSlotW;
                 rightX = countX + countColW + countGap;
                 barX = rightX;
+            }
+
+            if (showIcons)
+            {
+                var bmp = _minionIcons!.Get(rt, row.IconKey);
+                if (bmp is not null)
+                {
+                    var iconTop = y + (rowContentH - iconSize) * 0.5f;
+                    rt.DrawBitmap(bmp, new Rect(iconX, iconTop, iconSize, iconSize), dead ? 0.42f : 1f, BitmapInterpolationMode.Linear, (Rect?)null);
+                    if (cfg.TextShadow)
+                    {
+                        _bStyle!.Color = barBorderCol;
+                        rt.DrawRectangle(new Vortice.RawRectF(iconX, iconTop, iconX + iconSize, iconTop + iconSize), _bStyle, 1f);
+                    }
+                }
             }
 
             rt.FillRectangle(new Vortice.RawRectF(barX, y, barX + barW, y + barH), _bOther!);
@@ -1863,8 +1887,10 @@ public sealed partial class OverlayRenderer : IDisposable
         _tf?.Dispose();
         _tfMinion?.Dispose();
         _tfMinionCount?.Dispose();
+        DisposeCharacterStatsText();
         DisposeTrialText();
         _terrain?.Dispose();
         _atlasIcons?.Dispose();
+        _minionIcons?.Dispose();
     }
 }

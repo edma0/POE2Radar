@@ -62,7 +62,7 @@ public static class Poe2
         public const int AwakeEntities    = 0x750;  // Steam 27464856: awake entities, including the local player
         public const int SleepingEntities = 0x760;  // ✓ Steam 27491293: 2445 nodes, 256/256 sampled keys match entity IDs
         public const int TerrainMetadata  = 0x940;  // 1.0 Steam: inline terrain constructor; grid vectors retain 0xD0..0x118
-        public const int CurrentAreaLevel = 0x0CC;  // 1.0 Steam: byte read by the "Generating level" log
+        public const int CurrentAreaLevel = 0x0D0;  // ✓ Steam 1.0 live: byte/i32 matches UI "Monster Level" (shifted +4 from 0xCC)
         public const int InstanceSequence = 0x8E0;  // 1.0 Steam: incrementing client counter copied by the area constructor
     }
 
@@ -153,11 +153,13 @@ public static class Poe2
         public const int ModelBounds          = 0x144; // candidate (3 floats right after world pos)
     }
 
-    /// <summary>Player component — character name + level. ✓ validated (name StdWString, level byte 27).</summary>
+    /// <summary>Player component — character name, XP, and level. ✓ validated live on Steam 1.0
+    /// (name StdWString @ +0x1B0, XP uint @ +0x1E0, level byte @ +0x20C; +0x204 is Intelligence).</summary>
     public static class PlayerComponent
     {
         public const int Name  = 0x1B0; // ✓ StdWString
-        public const int Level = 0x204; // ✓ byte (low byte of a u32 slot)
+        public const int XP    = 0x1E0; // ✓ uint (unsigned 32-bit; max XP ~4.25B exceeds signed int32)
+        public const int Level = 0x20C; // ✓ byte (shifted +8 from 0x204)
     }
 
     /// <summary>Camera controller offsets for Steam 1.0. The duplicate matrix was observed at login.</summary>
@@ -297,6 +299,8 @@ public static class Poe2
     /// +0x08 ptr InventoryStruct, +0x10 ptr (= +0x08 − 0x10, the fingerprint invariant).</summary>
     public static class ServerData
     {
+        public const int GoldHolderPtr = 0x38;  // ✓ Steam 1.0 live: → account/player data block (same ptr as SDS+0x1B0)
+        public const int Gold          = 0x3CD8; // ✓ Steam 1.0 live: int on GoldHolderPtr (matched Inventory UI Gold)
         public const int League = 0x22E0;  // ✓ Steam 1.0: std::wstring current league ("Early Access" checked live)
         public const int PlayerServerDataVec = 0x48;  // ✓ StdVector<IntPtr>; [0] → ServerDataStructure
         public const int PlayerInventoriesVec = 0x320; // ✓ (on ServerDataStructure) StdVector<InventoryArrayStruct>
@@ -350,12 +354,46 @@ public static class Poe2
     /// +0x160 → StatsStructInternal, Stats StdVector @ +0xF8 (StatArrayStruct stride 0x08).</summary>
     public static class StatsComponent
     {
-        public const int StatArrayStride = 0x08; // ✓ {int statIndex; int value}
-        // ⚠ item LocalStats: a {key,value} StdVector observed at component +0x20 (one entry). Character
-        // Stats: StatsChangedByItemsPtr @ +0x160 → StatsStructInternal; its Stats vec @ +0xF8 (GH2).
-        public const int ItemLocalStatsVec = 0x20;  // ⚠ (one observation)
-        public const int StatsChangedByItemsPtr = 0x160; // (GH2) → StatsStructInternal
-        public const int StatsStructStatsVec     = 0xF8;  // (GH2) StdVector<StatArrayStruct>
+        public const int StatArrayStride = 0x08; // ✓ {int statIndex; int value}, sorted ascending by statIndex
+        // ⚠ item LocalStats: a {key,value} StdVector observed at component +0x20.
+        public const int ItemLocalStatsVec = 0x20;
+        // ✓ Steam 1.0 live: Character Stats hold two StatsStructInternal pointers, each carrying a
+        // sorted StdVector<StatArrayStruct> at +0xF8. Buffs (+0x160) overrides Items (+0x1C8) for any
+        // stat modified by active buffs/auras (re-verify with Research --charstats).
+        public const int StatsChangedByBuffsPtr = 0x160; // ✓ → StatsStructInternal (live buffed overrides)
+        public const int StatsChangedByItemsPtr = 0x1C8; // ✓ → StatsStructInternal (base + passives + gear)
+        public const int StatsStructStatsVec    = 0xF8;  // ✓ StdVector<StatArrayStruct>
+    }
+
+    /// <summary>1-based Stats.dat row indices (statIndex = row + 1) confirmed against live Steam 1.0 Stats.dat
+    /// via <c>POE2Radar.Research --charstats</c>.</summary>
+    public static class GameStatId
+    {
+        public const int Level                     = 1;     // ✓ level
+        public const int MaxFireResistance         = 139;   // ✓ maximum_fire_damage_resistance_%
+        public const int MaxColdResistance         = 141;   // ✓ maximum_cold_damage_resistance_%
+        public const int MaxLightningResistance    = 143;   // ✓ maximum_lightning_damage_resistance_%
+        public const int MaxChaosResistance        = 145;   // ✓ maximum_chaos_damage_resistance_%
+        public const int Armour                    = 236;   // ✓ armour
+        public const int EvasionRating             = 277;   // ✓ evasion_rating
+        public const int ColdResistance            = 299;   // ✓ cold_damage_resistance_%
+        public const int FireResistance            = 300;   // ✓ fire_damage_resistance_%
+        public const int LightningResistance       = 301;   // ✓ lightning_damage_resistance_%
+        public const int ChaosResistance           = 302;   // ✓ chaos_damage_resistance_%
+        public const int EstimatedEvadePct         = 692;   // ✓ chance_to_evade_%_estimate
+        public const int EstimatedPhysReductionPct = 733;   // ✓ display_estimated_physical_damage_reduction_%
+        public const int BlockPct                  = 941;   // ✓ block_%
+        public const int LifeRecoveryPerMinute     = 1402;  // ✓ life_recovery_per_minute
+        public const int ManaRecoveryPerMinute     = 1403;  // ✓ mana_recovery_per_minute
+        public const int EsRecoveryPerMinute       = 1404;  // ✓ energy_shield_recovery_per_minute
+        public const int UncappedFireResistance    = 2016;  // ✓ uncapped_fire_damage_resistance_%
+        public const int UncappedColdResistance    = 2017;  // ✓ uncapped_cold_damage_resistance_%
+        public const int UncappedLightningResistance = 2018; // ✓ uncapped_lightning_damage_resistance_%
+        public const int UncappedChaosResistance   = 2019;  // ✓ uncapped_chaos_damage_resistance_%
+        public const int CharacterKillCount        = 15017; // ✓ character_kill_count
+        public const int DisplayEffectiveBlockPct  = 21745; // ✓ display_effective_block_%
+        public const int EffectiveEvadePct         = 23299; // ✓ effective_chance_to_evade_%_estimate
+        public const int EstimatedDeflectPct       = 23302; // ✓ chance_to_deflect_%_estimate
     }
 
     /// <summary>Chest component. ✓ OpenState @ +0x168 — the offset is stable, but the 2026-06-06 patch
@@ -724,5 +762,74 @@ public static class Poe2
         public const int HudUiChildIndex     = 103;  // ✓ UiRoot[102..103] — HUD container (shifts ±1 with active league UI; scanned dynamically)
         public const float BaseRadiusGrid    = 30f;  // base explosive blast radius in grid cells
         public const float BaseRangeGrid     = 87f;  // base explosive placement range in grid cells
+    }
+
+    /// <summary>LocalPlayer Actor component — skills, cooldowns, deployed minions.
+    /// ✓ validated live 2026-12-31 (Research <c>--actor</c>).</summary>
+    public static class Actor
+    {
+        public const int ActorSkillsVec    = 0xB28; // ✓ StdVector<{nint meta, nint actorSkill}>, stride 0x10
+        public const int SkillEntryStride  = 0x10;
+        public const int SkillEntryPtrOff  = 0x08;
+        public const int ActorCooldownsVec = 0xB40; // ✓ StdVector<ActorCooldown>, stride 0x50
+    }
+
+    /// <summary>ActorSkill object (from <see cref="Actor.ActorSkillsVec"/> or <see cref="HotbarUi.SlotActorSkillPtr"/>).
+    /// ✓ validated live 2026-12-31 on Raise Shield, Pain Offering, Thunderstorm, Vulnerability, Convalescence.</summary>
+    public static class ActorSkill
+    {
+        public const int SkillId                   = 0x50; // ✓ uint32 (e.g. 0x86051040) — matches HotbarSlot +0x2E8 & ActorCooldown +0x3C
+        public const int GrantedEffectsPerLevelPtr = 0x68; // ✓ → GEPL row (+0x00 → GrantedEffect → +0x50 → ActiveSkill)
+        public const int GeplGrantedEffectPtr      = 0x00; // ✓ → GrantedEffects.dat row
+        public const int GrantedEffectActiveSkill  = 0x50; // ✓ → ActiveSkills.dat row
+        public const int ActiveSkillInternalName   = 0x00; // ✓ → UTF-16 internal name (e.g. "convalescence_active")
+        public const int ActiveSkillDisplayName    = 0x08; // ✓ → UTF-16 display name (e.g. "Convalescence")
+        public const int HasCooldown               = 0xF4; // ✓ int32 (1 when skill has a cooldown)
+        public const int CooldownMs                = 0xF8; // ✓ int32 cooldown duration in ms (e.g. 30000)
+    }
+
+    /// <summary>One entry in <see cref="Actor.ActorCooldownsVec"/> (stride 0x50).
+    /// ✓ validated live 2026-12-31 (DodgeRoll 500ms×1, Convalescence 30000ms×2).</summary>
+    public static class ActorCooldown
+    {
+        public const int Stride     = 0x50; // ✓
+        public const int TimersVec  = 0x10; // ✓ StdVector of active cooldown timers (empty when off cooldown)
+        public const int TimerStride = 0x10; // 16-byte timer entries
+        public const int MaxUses    = 0x30; // ✓ int32 max stored uses
+        public const int CooldownMs = 0x34; // ✓ int32 cooldown in ms
+        public const int SkillId    = 0x3C; // ✓ uint32 matching ActorSkill.SkillId
+    }
+
+    /// <summary>Buffs component on LocalPlayer. ✓ validated live 2026-12-31 (30 active buffs).</summary>
+    public static class BuffsComponent
+    {
+        public const int BuffsVec = 0x160; // ✓ StdVector<IntPtr> of Buff objects
+    }
+
+    /// <summary>One Buff object from <see cref="BuffsComponent.BuffsVec"/>. ✓ validated live 2026-12-31.</summary>
+    public static class Buff
+    {
+        public const int DefinitionPtr = 0x08; // ✓ → BuffDefinitions.dat row (+0x00 → UTF-16 internal name)
+        public const int DefNamePtr    = 0x00; // ✓ → UTF-16 internal buff name (e.g. "raging_spirits_buff")
+        public const int MaxTime       = 0x18; // ✓ float total duration (+Infinity for permanent auras/reservations)
+        public const int Timer         = 0x1C; // ✓ float remaining seconds (+Infinity for permanent)
+        public const int Charges       = 0x3E; // ✓ ushort stack/charge count
+    }
+
+    /// <summary>Bottom HUD hotbar, Game Paused banner, and Chat input UI paths.
+    /// ✓ validated live 2026-12-31 (Research <c>--actor</c>).</summary>
+    public static class HotbarUi
+    {
+        public const int HudChildIndex     = 102;   // ✓ UiRoot[102] (bottom HUD; scanned ±2 defensively)
+        public const int LeftClusterChild  = 8;     // ✓ UiRoot[102.8] (flasks, pause banner, menu)
+        public const int GamePausedChild   = 0;     // ✓ UiRoot[102.8.0] visible when "Game Paused"
+        public const int RightClusterChild = 10;    // ✓ UiRoot[102.10] (right bottom HUD)
+        public const int SkillBarChild     = 11;    // ✓ UiRoot[102.10.11] (13 skill slots: 0-2 mouse, 3-7 main, 8-12 Ctrl)
+        public const int SlotActorSkillPtr = 0x2E0; // ✓ → ActorSkill (0 when slot is unbound)
+        public const int SlotSkillId       = 0x2E8; // ✓ uint32 SkillId
+        public const int SlotIndex         = 0x430; // ✓ int32 slot index (0..12)
+        public const int ChatChildIndex    = 37;    // ✓ UiRoot[37] (Chat container)
+        public const int ChatTabsChild     = 0;     // ✓ UiRoot[37.0] visible when chat is open
+        public const int ChatInputChild    = 2;     // ✓ UiRoot[37.2] visible when chat input box is open
     }
 }
